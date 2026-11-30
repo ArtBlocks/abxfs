@@ -83,8 +83,9 @@ factory record. A reader capability can be shared only by generations with its e
 `FileDataReader` (`packages/contracts-companion`) returns a file's stored data, whole or as a byte range, for any
 codec, with its codec label and `outputHash`, plus base64 views. Nothing stores its address and no factory or
 generation depends on it, so it can be deployed to a chain at any time after the content layer, independently of the
-presentation generation. It is not deployed anywhere yet: deploying it, like anything on a production network, needs
-the maintainers' explicit go-ahead. Testnets first, as always.
+presentation generation. It is deployed at `0xD8811C01eFa6d3dC74393e5d08331CC621d1B4F8` on all eight canonical networks; the steps
+below are for a new network. Deploying it there, like anything on a production network, needs the maintainers' explicit
+go-ahead. Testnets first, as always.
 
 1. In `packages/contracts-companion`, run the suite, then dry-run `script/DeployDataReader.s.sol` (no
    `--broadcast`) and compare its prediction with `pinned()`. `FILE_STORE`, `DIRECTORY_STORE` and `SSTORE2_BACKEND`
