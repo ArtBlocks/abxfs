@@ -29,14 +29,14 @@ import {IFileStore} from "@abxfs/core/interfaces/IFileStore.sol";
 ///         Whole files and byte ranges: a range lets a caller page a file in calls that each fit its gas budget
 ///         (a transaction's execution gas is capped at 2^24; an RPC caps `eth_call` at its own limit), and base64
 ///         ranges aligned to 3 bytes concatenate to the whole file's base64. Reading costs about 3 gas per data byte
-///         and base64 encoding about 50 more, so a whole-file base64 read takes about 16M gas for 300 KB of data and
-///         about 50M for 900 KB.
+///         and base64 about 16 more, so a whole-file base64 read takes about 5M gas for 300 KB of data and about 17M
+///         for 900 KB.
 ///
 ///         Each read builds its ABI-encoded return value in one buffer, writes the chunks into it where the encoding
 ///         puts them, and returns that buffer. A whole chunk read straight from SSTORE2 is written once, where it is
 ///         returned; a chunk a range cuts, or one read through `ChunkStore.read`, is copied into place. A base64 view
-///         writes the data a third of the way into the space its encoding will fill and encodes forward over it, so
-///         the data and its encoding share that space.
+///         writes the data a quarter of the way into the space its encoding will fill and encodes forward over it, 24
+///         bytes to a word at a time, so the data and its encoding share that space.
 /// @dev Limits bound data bytes and chunk reads, not gas, as in `ContentReader`. Callers that must contain failures
 ///      should also cap call gas. The read functions end in an assembly `return`; they are external and call nothing
 ///      after it. Built with the legacy code generator, under which putting the free memory pointer back after a
@@ -238,7 +238,7 @@ contract FileDataReader {
     ///      allocation ends one word past `out`'s padded end and past the word after the data, both of which are
     ///      written whole.
     function _allocate(IFileStore.FileInfo memory info, uint256 size, bool base64)
-        private
+        internal
         pure
         returns (uint256 buf, uint256 out, uint256 at, uint256 outLength)
     {
@@ -273,7 +273,7 @@ contract FileDataReader {
     }
 
     /// @dev Writes the span's data to memory at `at`, then zeroes the word after it (the data's padding, or the zeros
-    ///      the last base64 group reads past its end). Sizes come from the chunk records, which FileStore bound to the
+    ///      the last base64 step reads past its end). Sizes come from the chunk records, which FileStore bound to the
     ///      file's leaves at creation; they must add up to the span's `readBytes`. Memory a chunk needed is released
     ///      once its bytes are in place.
     function _readChunks(Span memory span, uint256 at) private view {
@@ -350,41 +350,89 @@ contract FileDataReader {
     }
 
     /// @dev Base64-encodes (RFC 4648, padded) the `size` bytes at `src` to `dst`, front to back, and zeroes the word
-    ///      after the encoding. The loop is Solady's `Base64.encode` (fileSafe and noPadding both false), run in place:
-    ///      `src` lies `groups + 64` bytes past `dst`, where `groups = ceil(size / 3)`. Writing group `k` touches
-    ///      `[dst + 4k, dst + 4k + 32)`; the next read is the three bytes at `src + 3(k + 1)`, and
-    ///      `dst + 4k + 32 <= src + 3k + 3` holds for every `k < groups` because `src - dst = groups + 64 > k + 29`. The
-    ///      word after the data is zero (`_readChunks` zeroes it, and no write before the last read reaches it: those
-    ///      end by `dst + 4 groups + 24 < src + size`), as Solady zeroes it, so the last group reads zeros past
-    ///      the data's end.
-    function _encodeBase64(uint256 src, uint256 size, uint256 dst) private pure {
+    ///      after the encoding. Each step turns 24 bytes into 32 characters in one word, by arithmetic, with no table:
+    ///
+    ///      1. Spread. The 24 bytes are 32 six-bit values `v`, the first in the high bits. Five steps move value `j` to
+    ///         the low six bits of byte `j`: the high 16 values up 32 bits, then in each 128-bit lane the high 8 up 16,
+    ///         then 4 up 8, 2 up 4 and 1 up 2. A step moves the bits under a mask `m` up `d` places by adding
+    ///         `(x & m) * (2^d - 1)`, which is `x - (x & m) + ((x & m) << d)`; the bits it moves land on zeros and stay
+    ///         below bit 256.
+    ///      2. Map. Byte `j` becomes `v + 65 + 6[v >= 26] - 75[v >= 52] - 15[v >= 62] + 3[v >= 63]`: `A`-`Z`, `a`-`z`,
+    ///         `0`-`9`, `+`, `/`. `[v >= t]` is bit 7 of `v + 128 - t`, which is at most 165, so those additions carry
+    ///         nothing between bytes; for `v >= 62`, `[v >= 63]` is bit 0 of `v`. The sum's bytes are each a character
+    ///         (43 to 122), so the word holds exactly those bytes, whatever the order of its terms.
+    ///
+    ///      In place: `src` lies `groups + 64` bytes past `dst`, where `groups = ceil(size / 3)`. Step `k` loads the
+    ///      word at `src + 24k`, keeps its first 24 bytes, and writes the 32 bytes at `dst + 32k`. The writes before it
+    ///      end at `dst + 32k`, which is at most `src + 24k` because `8k < size / 3 <= groups` for every step
+    ///      `k < ceil(size / 24)`. So no write reaches a byte before it is read, and the word after the data is still
+    ///      zero (`_readChunks` zeroes it) when the last step reads it as the bits past the data's end. The last step's
+    ///      zeros encode as at most 31 characters past the encoding's end; the padding, then the zeroed word after the
+    ///      encoding, overwrite them.
+    function _encodeBase64(uint256 src, uint256 size, uint256 dst) internal pure {
         assembly ("memory-safe") {
             if size {
-                let free := mload(0x40)
-                // Solady's table, offset by one byte so `mload(i)` leaves character `i` in the low byte. It overwrites
-                // scratch space and the free memory pointer, which is restored below.
-                mstore(0x1f, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef")
-                mstore(0x3f, "ghijklmnopqrstuvwxyz0123456789+/")
-                let ptr := dst
                 let end := add(dst, shl(2, div(add(size, 2), 3)))
-                let data := sub(src, 0x20)
+                let ptr := dst
+                let data := src
                 for {} 1 {} {
-                    data := add(data, 3)
-                    let input := mload(data)
-                    mstore8(0, mload(and(shr(18, input), 0x3F)))
-                    mstore8(1, mload(and(shr(12, input), 0x3F)))
-                    mstore8(2, mload(and(shr(6, input), 0x3F)))
-                    mstore8(3, mload(and(input, 0x3F)))
-                    mstore(ptr, mload(0x00))
-                    ptr := add(ptr, 4)
+                    let x := shr(64, mload(data))
+                    // Spread.
+                    x := add(
+                        x,
+                        mul(and(x, 0x0000000000000000ffffffffffffffffffffffff000000000000000000000000), 0xffffffff)
+                    )
+                    x := add(x, mul(and(x, 0x00000000ffffffffffff00000000000000000000ffffffffffff000000000000), 0xffff))
+                    x := add(x, mul(and(x, 0x0000ffffff0000000000ffffff0000000000ffffff0000000000ffffff000000), 0xff))
+                    x := add(x, mul(and(x, 0x00fff00000fff00000fff00000fff00000fff00000fff00000fff00000fff000), 0xf))
+                    x := add(x, mul(and(x, 0x0fc00fc00fc00fc00fc00fc00fc00fc00fc00fc00fc00fc00fc00fc00fc00fc0), 0x3))
+                    // Map. `[v >= 26]`, `[v >= 52]` and `[v >= 62]` in bit 0 of each byte; `[v >= 63]` is `ge62 & v`.
+                    let ge26 :=
+                        shr(
+                            7,
+                            and(
+                                add(x, 0x6666666666666666666666666666666666666666666666666666666666666666),
+                                0x8080808080808080808080808080808080808080808080808080808080808080
+                            )
+                        )
+                    let ge52 :=
+                        shr(
+                            7,
+                            and(
+                                add(x, 0x4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c),
+                                0x8080808080808080808080808080808080808080808080808080808080808080
+                            )
+                        )
+                    let ge62 :=
+                        shr(
+                            7,
+                            and(
+                                add(x, 0x4242424242424242424242424242424242424242424242424242424242424242),
+                                0x8080808080808080808080808080808080808080808080808080808080808080
+                            )
+                        )
+                    mstore(
+                        ptr,
+                        sub(
+                            add(
+                                x,
+                                add(
+                                    0x4141414141414141414141414141414141414141414141414141414141414141,
+                                    add(mul(ge26, 6), mul(and(ge62, x), 3))
+                                )
+                            ),
+                            add(mul(ge52, 75), mul(ge62, 15))
+                        )
+                    )
+                    ptr := add(ptr, 0x20)
                     if iszero(lt(ptr, end)) { break }
+                    data := add(data, 24)
                 }
-                mstore(0x40, free)
-                // `o = [0, 2, 1][size % 3]` padding characters, written over the encoding's tail; then the word after
-                // the encoding is zeroed, which is also the encoding's padding to a whole word.
+                // `o = [0, 2, 1][size % 3]` padding characters at the encoding's end; then the word after it is zeroed,
+                // which clears the last step's extra characters and pads the encoding to a whole word.
                 let o := div(2, mod(size, 3))
-                mstore(sub(ptr, o), shl(240, 0x3d3d))
-                mstore(ptr, 0)
+                mstore(sub(end, o), shl(240, 0x3d3d))
+                mstore(end, 0)
             }
         }
     }

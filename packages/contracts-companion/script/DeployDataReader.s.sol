@@ -59,7 +59,7 @@ contract DeployDataReader is LocalChain {
     ///         broadcast. The content layer's addresses are constructor arguments, so a re-pinned content layer moves
     ///         this too. Re-pin deliberately, and only before a deployment.
     function pinned() public pure returns (address) {
-        return 0x8571A75695efAF94c7b91e5Ec3fc636Ce026cF05;
+        return 0xD8811C01eFa6d3dC74393e5d08331CC621d1B4F8;
     }
 
     /// @notice Reverts `UnexpectedAddress` unless `reader` is `pinned()`.

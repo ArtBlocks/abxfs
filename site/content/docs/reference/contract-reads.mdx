@@ -82,8 +82,8 @@ ends at the end of the file, where the padding is (`UnalignedBase64Range`
 otherwise).
 
 ```solidity
-// One page per call: 294,912 = 12 * 24,576 bytes, a multiple of 3 (393,216 base64 characters).
-uint256 page = 294_912;
+// One page per call: 589,824 = 24 * 24,576 bytes, a multiple of 3 (786,432 base64 characters).
+uint256 page = 589_824;
 uint256 length = size - start < page ? size - start : page;
 (,,, string memory part) = dataReader.readFileDataRangeBase64(libraryCid, start, length, 1_000_000, 64);
 ```
@@ -127,15 +127,16 @@ gzip bytes in 42 raw chunks, cold, call gas with the returned data unread.
 | `FileDataReader.readFileData` | 2.46M |
 | the same, every chunk through `ChunkStore.read` | 9.46M |
 | every chunk through `FileStore.readChunk`, joined | 39.5M |
-| `FileDataReader.readFileDataBase64` | 50.1M |
+| `FileDataReader.readFileDataBase64` | 17.2M |
 | every chunk through `FileStore.readChunk`, joined, then Solady `Base64.encode` | 113.4M |
 
 Memory costs gas quadratically within one call frame, so copies of a large file are
 what make it expensive. The reader builds its ABI-encoded return value in one buffer
 and writes the chunks where the encoding puts them; a base64 view writes the data
 part of the way into the space its encoding fills and encodes forward over it, so the
-data and its encoding share that space. What remains of the base64 view is the
-encoding itself, about 50 gas per input byte.
+data and its encoding share that space. The encoding turns 24 bytes into 32
+characters per step with word arithmetic and no lookup table, about 15 gas per
+input byte; Solady's `Base64.encode` costs about 54.
 
 Two consequences for callers:
 
@@ -169,16 +170,16 @@ Measured against 2<sup>24</sup>, cold, from the start of a file:
 | Read | Most data in one call |
 | --- | --- |
 | `readFileDataRange` | about 2.7 MB |
-| `readFileDataRangeBase64` | about 313 KB of data |
+| `readFileDataRangeBase64` | about 880 KB of data |
 
 So any file up to about 2.7 MB reads whole in one call as data, and its base64
-needs one call per ~300 KB. Every library in the
+needs one call per ~880 KB. Every library in the
 [Art Blocks set](/docs/examples/ab500-libraries) reads whole as data in one call,
-and 11 of the 13 also as base64; Babylon.js (904 KB of gzip, 50.1M as one base64
-read) takes four 294,912-byte pages, and A-Frame (344 KB, 18.4M) two. On a Sepolia
-endpoint that still applies 2<sup>24</sup> to `eth_call`, a whole-file base64 read of
-either fails with `out of gas: gas required exceeds: 16777216` even when the call is
-sent with 60M gas, and each page succeeds. A contract that reads a file and then does
+and 12 of the 13 also as base64; Babylon.js (904 KB of gzip, 17.2M as one base64
+read) takes two 589,824-byte pages. On a Sepolia endpoint that still applies
+2<sup>24</sup> to `eth_call`, a whole-file base64 read of Babylon fails with
+`out of gas: gas required exceeds: 16777216` even when the call is sent with 60M
+gas, and each page succeeds. A contract that reads a file and then does
 more work in the same call has less than this to spend on the read.
 
 ### Limits

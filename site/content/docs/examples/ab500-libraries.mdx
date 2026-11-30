@@ -111,9 +111,9 @@ past 2<sup>24</sup> of execution gas, a client bug since fixed in geth, erigon a
 reth (reth's fix not yet released), so the fourth check ran through
 `FileDataReader` instead (supplied to each `eth_call` as a state
 override, since it is not deployed yet): every file read whole as data in one
-call and inflated to its `outputHash`, eleven read whole as base64, and A-Frame and
-Babylon.js read as base64 in two and four range calls whose pages joined to the
-same result ([below](#read-from-a-contract)).
+call and inflated to its `outputHash`, twelve read whole as base64, and Babylon.js
+read as base64 in two range calls whose pages joined to the same result
+([below](#read-from-a-contract)).
 
 ## Published as a project
 
@@ -142,31 +142,31 @@ Measured on an Ethereum mainnet fork, each read cold and in a call of its own:
 
 | File | Every chunk through `FileStore.readChunk` | `readFileData` | `readFileDataBase64` |
 | --- | --- | --- | --- |
-| `babylon-5.0.0.min.js` | 39.54M | 2.46M | 50.13M |
-| `aframe-1.2.0.min.js` | 9.12M | 0.57M | 18.41M |
-| `p5-1.9.0.min.js` | 5.71M | 0.37M | 12.95M |
-| `three-0.167.0.module.min.js` | 3.62M | 0.24M | 9.03M |
-| `three-0.160.0.min.js` | 3.56M | 0.24M | 8.90M |
-| `p5-1.0.0.min.js` | 3.45M | 0.24M | 8.68M |
-| `three-0.124.0.min.js` | 3.36M | 0.23M | 8.48M |
-| `paper-0.12.15.min.js` | 1.57M | 0.13M | 4.42M |
-| `tone-14.8.15.js` | 1.49M | 0.12M | 4.22M |
-| `processing-1.4.6.min.js` | 1.23M | 0.11M | 3.51M |
-| `regl-2.1.0.min.js` | 0.52M | 0.06M | 1.54M |
-| `zdog-1.1.2.min.js` | 0.15M | 0.04M | 0.42M |
-| `twemoji-14.0.2.min.js` | 0.11M | 0.04M | 0.26M |
+| `babylon-5.0.0.min.js` | 39.54M | 2.46M | 17.16M |
+| `aframe-1.2.0.min.js` | 9.12M | 0.57M | 5.87M |
+| `p5-1.9.0.min.js` | 5.71M | 0.37M | 4.08M |
+| `three-0.167.0.module.min.js` | 3.62M | 0.24M | 2.83M |
+| `three-0.160.0.min.js` | 3.56M | 0.24M | 2.78M |
+| `p5-1.0.0.min.js` | 3.45M | 0.24M | 2.72M |
+| `three-0.124.0.min.js` | 3.36M | 0.23M | 2.66M |
+| `paper-0.12.15.min.js` | 1.57M | 0.13M | 1.39M |
+| `tone-14.8.15.js` | 1.49M | 0.12M | 1.31M |
+| `processing-1.4.6.min.js` | 1.23M | 0.11M | 1.10M |
+| `regl-2.1.0.min.js` | 0.52M | 0.06M | 0.49M |
+| `zdog-1.1.2.min.js` | 0.15M | 0.04M | 0.15M |
+| `twemoji-14.0.2.min.js` | 0.11M | 0.04M | 0.10M |
 
 `readFileData` reads raw chunks straight from their contracts and checks each
 against its recorded hash; for Babylon that is about 16 times cheaper than going
-through the stores chunk by chunk. Base64 costs about 50 gas per input byte, and the reader encodes in
-its own call so the caller never holds the raw bytes. Inlining Babylon still takes
-more than the 50M gas many public RPC endpoints allow in one `eth_call`, so today
-tokens that need it render on chain through a larger-cap endpoint. Where one read
-gets only 2<sup>24</sup> of execution gas (a contract reading inside a transaction
-under EIP-8037, or an endpoint whose client still applies that to `eth_call`),
-every one of these files still reads whole as data in one call, but Babylon's base64
-takes four range reads and A-Frame's two ([One call's gas budget](/docs/reference/contract-reads#one-calls-gas-budget)). The CDN URLs remain in
-Art Blocks' registry for renderers that run off chain.
+through the stores chunk by chunk. Base64 costs about 16 more gas per input byte,
+and the reader encodes in its own call so the caller never holds the raw bytes.
+Every file's base64 fits well inside the 50M gas many public RPC endpoints allow in
+one `eth_call`. Where one read gets only 2<sup>24</sup> of execution gas (a contract
+reading inside a transaction under EIP-8037, or an endpoint whose client still
+applies that to `eth_call`), every one of these files still reads whole as data in
+one call, and all but Babylon whole as base64; Babylon's base64 takes two range
+reads ([One call's gas budget](/docs/reference/contract-reads#one-calls-gas-budget)).
+The CDN URLs remain in Art Blocks' registry for renderers that run off chain.
 
 Art Blocks is moving its dependency registry and generator onto these files: each
 dependency names its ABX FS file, and the generator inlines it as above. The change
