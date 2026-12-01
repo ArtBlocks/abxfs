@@ -175,8 +175,12 @@ What fits in 2<sup>24</sup>, measured cold from the start of a file:
 | `FileDataReader.readFileDataRange` | about 2.7 MB |
 | `ContentReaderV2.readFileRange` (raw content) | about 2.7 MB |
 | `ContentReader.readFileRange` (raw content) | about 515 KB |
-| `FileDataReader.readFileDataRangeBase64` | about 313 KB of data (418 KB of base64) |
+| `FileDataReader.readFileDataRangeBase64` | about 880 KB of data (about 1.17 MB of base64) |
 | `ChunkStore.read` multicall, as the SDK plans it | at least 4 full chunks (FastLZ at its costliest), 64 raw |
+
+So Babylon.js, the largest of the [Art Blocks libraries](/docs/examples/ab500-libraries)
+(904 KB of gzip), reads whole as data in one call, and as base64 in two
+589,824-byte pages ([Read files from contracts](/docs/reference/contract-reads#one-calls-gas-budget)).
 
 The SDK plans each chunk-read `eth_call` at no more than 25M of estimated gas, and
 after a node refuses one for gas it re-plans the rest at 12.5M, under 2<sup>24</sup>,

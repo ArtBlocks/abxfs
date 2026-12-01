@@ -269,8 +269,8 @@ codec, or a range of it, in one call, as a contract gets it from
 [`FileDataReader`](/docs/reference/contract-reads). The result is
 `{ mimeType, codec, outputHash, data }` and is not decoded; `decodeFileData` returns
 the content, refusing with `OutputHashMismatchError` when it does not hash to
-`outputHash` (`readFile` decodes through the same function). No chain's address book
-lists `fileDataReader` until a deployment there is verified; without it these calls
+`outputHash` (`readFile` decodes through the same function). Every canonical
+chain's address book lists `fileDataReader`; a book without it makes these calls
 raise `PresentationCapabilityError` naming the capability.
 
 ```ts
