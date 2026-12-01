@@ -51,6 +51,16 @@ is lowercased before it is parsed: an uppercase spelling is the same project, wi
 The request path is the path **inside** the project. Tags are not addressable by host (a tag may hold
 characters a hostname cannot); use the version it points to.
 
+**ENS short links** (`--ens <network>`, `hostMode.ens` when embedded): `https://<label>.<content domain>/` serves the
+project `<label>.eth` points at with its `io.abx.fs` text record (`eip155:<chain>/erc721:<org>/<token id>`), always
+its latest version. It is the one host that names no chain: the ENS network is the gateway's, and the record names the
+project's. The label must be a hostname label that ENSIP-15 leaves unchanged (`a-z0-9-`, no hyphen at either end, no
+`--` as its 3rd and 4th characters), and one shaped like a project or root host is always that host. The record is read
+through the Universal Resolver with CCIP-Read off and remembered for 30 seconds, found or not; a missing or malformed
+record is a 404. The first filter call names `ens:<chain>:<label>.eth` with the project and org the record points at,
+so org and project allowlists hold through a short link. A short link answers a service-worker script request
+(`Service-Worker: script`) with 403, because the name's owner can repoint the host.
+
 You provide wildcard DNS for `*.<content domain>` and a wildcard certificate in front of the gateway (Caddy
 with a DNS challenge, a load balancer, a CDN). Use a domain that holds nothing else, and ideally a separate
 registrable domain from your app listed on the Public Suffix List. Locally, browsers resolve `*.localhost`:
@@ -168,6 +178,7 @@ root:0x…64 hex…
 | `project:<chain>:<org>:<id>` | that project's URLs |
 | `org:<chain>:<org>` | every project URL under the org. **Not** its content by raw CID. |
 | `root:<cid>` | that content, whatever points at it |
+| `ens:<chain>:<label>.eth` | that ENS short link, wherever it points. In an **allow** list it admits whatever the name points at, now and later. |
 
 A request is refused if **any** subject it names is listed. Refusal is **451**, answered before the
 chain is read, so a refused request costs nothing. A malformed line is reported and skipped; if the
@@ -200,6 +211,7 @@ const gateway = createGateway({
 | `ABXFS_RPC_URL_<chainId>` / `ABXFS_RPC_URL` | RPC endpoint. **Give it one.** Without it the registry's public endpoints are used, which are rate limited, and reading a large file costs gas in proportion to its size — more than some public nodes will execute. `ABXFS_RPC_URL_<chainId>` sets one chain; the unsuffixed `ABXFS_RPC_URL` applies to **every** chain this process serves. Each endpoint is asked `eth_chainId` before its first read, and one that answers for another chain fails every read from it (`WrongChainError`, logged; asked again after five minutes, so a fixed endpoint recovers without a restart), so a bare URL falling through to the wrong chain is refused rather than served. Still set a per-chain URL for each served chain, and use the bare form only with `--chains <one chain>`. |
 | `--chains` / `ABXFS_CHAINS` | Network names (as the deployments page gives them) or chain ids, comma separated. Default (or blank): every canonical chain, or with `--project` the project's own chain. A value that names none (`,`) is refused, and so is one that leaves out `--project`'s chain. |
 | `--content-domain` / `ABXFS_CONTENT_DOMAIN` | Serve per-project origins under this host (`host[:port]`). |
+| `--ens <network>` / `ABXFS_ENS_CHAIN` | With `--content-domain`, also serve ENS short links: `<label>.<content domain>` is the project `<label>.eth`'s `io.abx.fs` text record names on this ENS network (`ethereum`, or `sepolia`), always its latest version. The network must be among those served. Off by default: any label that is not a project or root host then costs an ENS read (remembered 30 s). See "ENS short links" below. |
 | `--port`, `--host` / `PORT`, `HOST` | Default `8080` on `127.0.0.1`. The host is an IP address (`0.0.0.0`, `::`) or a host name. |
 | `--deny`, `--allow` / `ABXFS_DENYLIST`, `ABXFS_ALLOWLIST` | Filter files. |
 | `--allow-orgs` / `ABXFS_ALLOW_ORGS` | Serve only these orgs: addresses or a file of them. |

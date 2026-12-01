@@ -9,6 +9,12 @@
  *   project:<chainId>:<org>:<tokenId>   an ABX token in an org, and everything it ever publishes
  *   org:<chainId>:<org>                  an org's namespace: every project URL under it
  *   root:<0x…32 bytes>                   one specific root CID, whoever points at it
+ *   ens:<chainId>:<label>.eth            an ENS short link (`<label>.<content domain>`), wherever it points
+ *
+ * An ENS short link implicates its `ens:` subject AND the project its record points at (with that project's org):
+ * the handler reads the record before the first filter call, so an org or project allowlist keeps working through a
+ * short link, and a blocked project is blocked whatever name points at it. A filter running ahead of the gateway (in
+ * middleware) sees only the `ens:` subject for such a host; the handler sees all three.
  *
  * Token ids repeat across orgs, so a project is only named by all three of chain, org and id.
  * Addresses are lowercased wherever a subject is built, because an uppercase or checksummed address
@@ -20,8 +26,9 @@
  * An org subject blocks the namespace and nothing else. It does NOT cascade to roots: the set of
  * roots an org's projects ever published is unbounded, a root is shared content that another
  * project may also publish, and a root URL carries no org at all. Blocking the content is
- * done per project or per root. Names are never subjects — the address is the identity, and a name
- * is self-declared and copyable.
+ * done per project or per root. Org and project names are never subjects — the address is the identity, and a name
+ * is self-declared and copyable. An ENS name is a subject because it is an address of its own: a host that serves
+ * whatever its record says.
  */
 import {
   parseChainId,
@@ -54,16 +61,27 @@ export function rootSubject(rootCid: string): string {
   return `root:${rootCid.toLowerCase()}`;
 }
 
+/** `ens:1:heylinds.eth`: the ENS chain the name was read on, and the name. */
+export function ensSubject(chainId: number | bigint, name: string): string {
+  return `ens:${chainId}:${name.toLowerCase()}`;
+}
+
 const ROOT_RE = /^0x[0-9a-f]{64}$/;
 const ADDRESS = "0x[0-9a-f]{40}";
 const PROJECT_RE = new RegExp(`^([1-9][0-9]{0,9}):(${ADDRESS}):(0|[1-9][0-9]{0,77})$`);
 const ORG_RE = new RegExp(`^([1-9][0-9]{0,9}):(${ADDRESS})$`);
+/** The names a short link can be: the label rules of `ensNameForLabel` in the SDK. */
+const ENS_RE = /^([1-9][0-9]{0,9}):([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.eth$/;
 
 /** Validate a subject string arriving from an untrusted source. */
 export function isValidSubject(subject: string): boolean {
   if (subject.startsWith("root:")) return ROOT_RE.test(subject.slice(5).toLowerCase());
   if (subject.startsWith("project:")) return PROJECT_RE.test(subject.slice(8).toLowerCase());
   if (subject.startsWith("org:")) return ORG_RE.test(subject.slice(4).toLowerCase());
+  if (subject.startsWith("ens:")) {
+    const m = ENS_RE.exec(subject.slice(4).toLowerCase());
+    return m !== null && m[2]!.slice(2, 4) !== "--";
+  }
   return false;
 }
 

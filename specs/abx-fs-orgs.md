@@ -377,7 +377,19 @@ layer works on its own.
 - Default token links: `/g/p/<chain>/<org>/<tokenId>/latest/` and `/projects/<chain>/<org>/<tokenId>` on the app.
   Projects are served from their own origins, `https://<chain>-<org>-<id>[-v<n>].<content domain>/`, and raw content
   from `https://<chain>-<base32 root>.<content domain>/`; the app's (`https://fs.abx.io`) `/g/…` paths redirect there, except
-  a project's root under `/g/p`, which is a page framing the project's host. Addresses only, never names.
+  a project's root under `/g/p`, which is a page framing the project's host. Addresses only, never names: an org or
+  project name is self-declared and copyable.
+- ENS short links (opt-in per gateway): `https://<label>.<content domain>/` serves the project `<label>.eth` points at
+  with its `io.abx.fs` text record, a CAIP-19 asset id, `eip155:<chain>/erc721:<org>/<token id>`, always at its latest
+  version (a record cannot pin one). The gateway reads the record on the ENS chain it is configured with, through the
+  Universal Resolver with CCIP-Read off, and then serves the project exactly as at its own host, `isOrg` check
+  included. It is the one host that names no chain, and the one name ABX FS reads: an ENS name is an address of its own,
+  owned and transferable on chain, not a label anyone can copy. Nothing on the ABX FS side records, approves or indexes
+  a link; the record is the name owner's to set or clear (`abxfs ens link`). Only a label that is a hostname and that
+  ENSIP-15 leaves unchanged (`a-z0-9-`, no hyphen at either end, no `--` as the 3rd and 4th characters) has a short
+  link, and a label shaped like a project or root host is always that. A filter sees `ens:<chain>:<label>.eth` with the
+  project and org the record names, so a blocked project is blocked through every name. The name's owner can repoint
+  the host, so a short link refuses service-worker scripts.
 
 ## Tests
 

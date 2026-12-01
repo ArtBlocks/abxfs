@@ -2,9 +2,9 @@
  * Ready-made filters, and the one rule they share.
  *
  * A policy here is a list of **subjects** — `project:<chain>:<org>:<id>`, `org:<chain>:<org>`,
- * `root:<cid>` — one per line. Those are the only things a URL can name, so they are the only things a
- * gateway can refuse without reading the chain, which is what keeps a filter cheap and its answer
- * independent of whatever the RPC is doing.
+ * `root:<cid>`, `ens:<chain>:<label>.eth` — one per line. Those are the only things a URL can name, so they are the
+ * only things a gateway can refuse. An ENS short link names its `ens:` subject and the project its record points at;
+ * listing an `ens:` subject in an ALLOW list admits whatever that name points at, now and after its owner changes it.
  *
  * Nothing here is protocol state, and nothing may become so: a gateway has opinions and the protocol
  * does not. Run yours with an empty list, a long one, or none.

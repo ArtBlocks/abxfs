@@ -14,6 +14,7 @@ import { setAllowConfigOverrides } from "./config.js";
 import { formatCliError } from "./redact.js";
 import { authCommand } from "./commands/auth.js";
 import { diffCommand } from "./commands/diff.js";
+import { ensCommand } from "./commands/ens.js";
 import { devCommand } from "./commands/dev.js";
 import { infoCommand } from "./commands/info.js";
 import { orgCommand } from "./commands/org.js";
@@ -58,6 +59,7 @@ function buildProgram(): Command {
   program.addCommand(diffCommand());
   program.addCommand(tagCommand());
   program.addCommand(viewCommand());
+  program.addCommand(ensCommand());
   program.addCommand(presentationCommand());
   program.addCommand(transferCommand());
   program.addCommand(verifyCommand());

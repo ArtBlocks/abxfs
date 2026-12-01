@@ -7,7 +7,8 @@
  *
  * What a request ADDRESSES is derived exactly once, strictly (`addressing.ts` for path layouts,
  * `parseContentHost` from the SDK for per-project hosts), and the filter's subjects come from that
- * same result. There is no second parser to disagree with it.
+ * same result. There is no second parser to disagree with it. An ENS short link's project comes from its record,
+ * parsed by the SDK's `parseEnsProjectRecord` alone.
  */
 import { parseContentHost, registerWebCodecs } from "@artblocks/abxfs-sdk";
 
@@ -20,8 +21,8 @@ import {
 } from "./addressing.js";
 import { GatewayError } from "./errors.js";
 import { servedType } from "./mime.js";
-import { cacheControlFor, locate, resolveRoot, serveContent, type Located, type RangeSpec } from "./resolve.js";
-import { rootSubject, subjectsForAddressing } from "./subjects.js";
+import { cacheControlFor, locate, resolveEnsLink, resolveRoot, serveContent, type Located, type RangeSpec } from "./resolve.js";
+import { ensSubject, rootSubject, subjectsForAddressing } from "./subjects.js";
 import type { Filter, FilterDecision, GatewayChain, GatewayOptions } from "./types.js";
 
 /** Most bytes one served file may be (stored, and inflated). */
@@ -48,6 +49,13 @@ interface Target {
   pathname: string;
 }
 
+/** An ENS short link: what it addresses is only known once the name's record is read. */
+interface EnsTarget {
+  ens: string;
+  subpath: string;
+  pathname: string;
+}
+
 export function createGateway(options: GatewayOptions): GatewayHandler {
   // gzip arrives through the platform's Compression Streams API. Without this the gateway cannot
   // inflate a gzip-stored file at all: `readFile` looks up a registered decompressor by id.
@@ -62,6 +70,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   }
 
   const baseHost = options.hostMode ? normalizeBaseHost(options.hostMode.baseHost) : null;
+  const ensChainId = options.hostMode?.ens?.chainId;
   const basePath = normalizeBase(options.pathMode?.basePath ?? "/g");
   const fixedProject = options.project ? normalizeProject(options.project) : null;
   const lookup =
@@ -72,6 +81,12 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   if (fixedProject && Array.isArray(options.chains) && !lookup(fixedProject.chainId)) {
     throw new Error(`createGateway: the project is on chain ${fixedProject.chainId}, which is not among the chains this gateway serves`);
   }
+  if (ensChainId !== undefined) {
+    if (!Number.isSafeInteger(ensChainId) || ensChainId < 1) throw new Error(`createGateway: invalid hostMode.ens.chainId: ${ensChainId}`);
+    if (Array.isArray(options.chains) && !lookup(ensChainId)) {
+      throw new Error(`createGateway: hostMode.ens reads names on chain ${ensChainId}, which is not among the chains this gateway serves`);
+    }
+  }
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const notFoundTtl = options.notFoundTtl ?? DEFAULT_NOT_FOUND_TTL;
   if (options.rootMaxAge !== undefined && !(Number.isSafeInteger(options.rootMaxAge) && options.rootMaxAge >= 0)) {
@@ -80,13 +95,14 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const logError = options.onError ?? ((detail: string) => console.error(`[gateway] ${detail}`));
   /** Work out what a request addresses. Pure: no filter, no chain. */
-  function target(request: Request, url: URL): Target {
+  function target(request: Request, url: URL): Target | EnsTarget {
     const { segments } = splitPathname(url.pathname);
 
     if (baseHost) {
-      const parsed = parseContentHost(requestHost(request, url), baseHost);
+      const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined });
       if (!parsed) throw new GatewayError("not found", 404);
       const subpath = parseSubpath(segments);
+      if (parsed.kind === "ens") return { ens: parsed.name, subpath, pathname: url.pathname };
       if (parsed.kind === "root") {
         return { chainId: parsed.chainId, addressing: { kind: "cid", rootCid: parsed.rootCid }, subpath, pathname: url.pathname };
       }
@@ -126,15 +142,38 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
 
     try {
       const url = new URL(request.url);
-      const t = target(request, url);
-      const subjects = subjectsForAddressing(t.chainId, t.addressing);
+      const parsed = target(request, url);
+      let t: Target;
+      let subjects: string[];
+      if ("ens" in parsed) {
+        // The name's owner can repoint it, and a worker registered under one target would keep answering the host
+        // for the next: the browser asks for a worker script with this header, so refusing it refuses the worker.
+        if (request.headers.get("service-worker") === "script") {
+          return text("service workers are not available on ENS short links", 403);
+        }
+        const ensChain = lookup(ensChainId!);
+        if (!ensChain) throw new GatewayError(`ENS chain ${ensChainId} is not served by this gateway`, 500);
+        const linked = await resolveEnsLink(ensChain, parsed.ens);
+        t = {
+          chainId: linked.chainId,
+          addressing: { kind: "latest", org: linked.org, tokenId: linked.tokenId },
+          subpath: parsed.subpath,
+          pathname: parsed.pathname,
+        };
+        // The name and where it points, together: an allowlist of orgs or projects judges the project, and a
+        // blocked project is blocked through every name that points at it.
+        subjects = [ensSubject(ensChainId!, parsed.ens), ...subjectsForAddressing(t.chainId, t.addressing)];
+      } else {
+        t = parsed;
+        subjects = subjectsForAddressing(t.chainId, t.addressing);
+      }
 
-      // Refuse before reading anything. The subjects come from the parse alone, so this costs no RPC
-      // call and a refused request never touches the chain.
+      // Refuse before reading anything (but an ENS short link's record). The subjects come from the parse alone, so
+      // this costs no content read and a refused request never touches the project.
       const refused = await applyFilter(options.filter, subjects, request);
       if (refused) return refused;
 
-      // Every URL names its chain, a raw root's too, so this is the one chain read.
+      // Every URL names its chain, a raw root's too (an ENS short link through its record), so this is the one chain read.
       const chain = lookup(t.chainId);
       if (!chain) throw new GatewayError(`chain ${t.chainId} is not served by this gateway`, 404);
       const resolved = await resolveRoot(chain, t.addressing, t.subpath);

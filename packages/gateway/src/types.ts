@@ -24,7 +24,8 @@ export interface FilterContext {
    * if ANY of them matches. See `subjects.ts`.
    *
    * The handler calls the filter up to THREE times for one request: first with what the URL names (before
-   * any chain read); for a project, again with the ROOT the project resolved to added; and again, once the
+   * any chain read, except for an ENS short link: its record is read first, so the first call names the name, the
+   * project it points at and that project's org); for a project, again with the ROOT the project resolved to added; and again, once the
    * path is located, with the CID actually SERVED added (a file, or the directory being listed), when that is
    * not the root itself. So a filter MUST be idempotent and side-effect free, and must treat a `root:` subject
    * it sees on any request as it would on a root request. (A blocked file is therefore refused under every
@@ -69,8 +70,14 @@ export interface GatewayOptions {
    * project's code never shares an origin with another's. Strict, canonical parsing only; anything
    * else under `baseHost` is a 404. `baseHost` carries its port when it has one (`localhost:3001`).
    * This is what a production deployment should run.
+   *
+   * `ens` also serves ENS short links: `<label>.<baseHost>` is the project whose `io.abx.fs` record `<label>.eth`
+   * holds on ENS chain `chainId` (one of the chains served), always its latest version. Off unless set: each unknown
+   * label costs an ENS read, which a project or root host never does. A short link refuses service-worker scripts
+   * (`Service-Worker: script`), because the name's owner can repoint it and a worker registered under the old target
+   * would keep answering for the host.
    */
-  hostMode?: { baseHost: string };
+  hostMode?: { baseHost: string; ens?: { chainId: number } };
   /**
    * Serve ONE project at the root of the host, instead of the whole namespace. Every path is a path
    * inside the project. By default it follows `latest`; name a `tag` or `version` to pin it.

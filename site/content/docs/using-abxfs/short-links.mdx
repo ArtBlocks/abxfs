@@ -1,0 +1,62 @@
+---
+title: ENS short links
+description: "Serve a project at <name>.<content domain> by pointing your .eth name at it."
+---
+
+If you own an ENS name, you can give a project a short link: `heylinds.eth` pointed at a project is served at
+`https://heylinds.<content domain>/` by every gateway that serves ENS short links (the hosted one, at `abxfs.app`, does).
+The link always serves the project's **latest** version.
+
+```bash
+abxfs ens link heylinds.eth 0 --org 0xfe83…d96b --chain base --ens-chain ethereum
+```
+
+## How it works
+
+The link is one text record on your name, the place ENS keeps profile fields such as `url` and `com.twitter`:
+
+| Key | Value |
+| --- | --- |
+| `io.abx.fs` | `eip155:<chain id>/erc721:<org>/<token id>`, for example `eip155:8453/erc721:0xfe83eeccf84cde518cded0966d4ec6fecdb8d96b/0` |
+
+The value is a [CAIP-19](https://chainagnostic.org/CAIPs/caip-19) asset id: the project's chain, its org (the ABX
+collection) and its token id. The address may be lowercase or checksummed; `abxfs ens link` writes it lowercase.
+Anything else (a URL, a tag, a version, leading zeros) is not a link, and the short link answers `404`.
+
+When a request arrives for `heylinds.<content domain>`, the gateway reads `heylinds.eth`'s `io.abx.fs` record on
+Ethereum and then serves that project exactly as it serves the project's own host. Nothing on the ABX FS side
+records, approves or indexes the link: whoever can set the name's records decides where it points, and can change or
+clear it at any time. A changed record shows up within about a minute (gateways remember a record for 30 seconds).
+
+## Setting the record
+
+`abxfs ens link` checks that the project exists, finds your name's resolver, checks that your account may set its
+records, prints what it will send and asks you to type `yes`. The transaction is on the ENS chain (Ethereum for a
+real name, Sepolia for a testnet one), paid by your account: ABX gas sponsorship does not cover Ethereum.
+
+```bash
+abxfs ens show heylinds.eth --ens-chain ethereum     # what the name points at
+abxfs ens unlink heylinds.eth --ens-chain ethereum   # clear the record
+```
+
+You can also set the record in the [ENS app](https://app.ens.domains) (add a text record with the key `io.abx.fs`), or
+with any tool that writes ENS records. Your account needs permission to set the name's records: on ENSv2 that is the
+resolver's text-record role, which the name's owner holds; on a name not yet migrated, the name's manager.
+
+## Which names have a short link
+
+A short link is one hostname label, so only `<label>.eth` names whose label is lowercase letters, digits and
+hyphens qualify: no subnames, no emoji or non-Latin labels, no hyphen at either end, and no `--` as the 3rd and 4th
+characters. A label shaped like a project or raw-content host (`8453-<org>-<id>`) is always that host, never a name.
+A name whose registration expires stops resolving, and its short link answers `404`.
+
+## What to know before you link
+
+- **Anyone can point a name at any project.** A short link says what the name's owner chose, not that the project's
+  owner agreed. The project's own host is still its canonical address.
+- **The name's owner controls the origin.** Repointing a name serves a different project on the same host, with the
+  same `localStorage` and cookies. A short link refuses service-worker scripts so an old project cannot keep answering
+  after a repoint. A project that stores anything in the browser should expect the next project on that name to see it.
+- **Gateways moderate as usual.** A gateway that refuses a project refuses it through every name that points at it,
+  and can refuse a name itself (`ens:1:heylinds.eth`; see [running a gateway](/docs/using-abxfs/run-a-gateway)).
+- **Reads come from chain only.** Records behind an offchain (CCIP-Read) resolver are not followed.
