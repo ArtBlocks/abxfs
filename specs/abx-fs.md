@@ -43,7 +43,7 @@ contract's address (§1, principle 8), so keep the numbering.
 | Chunks | `ChunkStore`, `IStorageBackend`, `Sstore2Backend`, `FastLzSstore2Backend` | content-addressed chunk records; bytes live in backends |
 | Index | `NodeTree` (abstract), `FileStore`, `DirectoryStore` | trees of immutable nodes listing chunks and entries |
 | IPFS | `IpfsCidResolver` | view-only IPFS CIDv1 derivation from on-chain content |
-| Readers | `ContentReaderV2` (proposed), `ContentReader` (deprecated), `FileDataReader` (proposed), `AbxContentReader` | view-only reads for contracts, of whole files or byte ranges: content (no codec) and stored data (any codec) |
+| Readers | `ContentReaderV2` (proposed), `ContentReader` (deprecated), `FileDataReader`, `AbxContentReader` | view-only reads for contracts, of whole files or byte ranges: content (no codec) and stored data (any codec) |
 | Projects and orgs | `OrgFactory`, `OrgMeta`, `OrgMinter`, `ProjectHook`, `ProjectEnumeration`, `ProjectCard`, `ProjectTraits`, `ProjectLinks`, `Lens` | [`abx-fs-orgs.md`](./abx-fs-orgs.md) |
 
 Hash prefixes:

@@ -16,7 +16,7 @@ differ in what they return.
 | Byte ranges | `readFileRange`, of the content | `readFileDataRange`, of the data, and aligned base64 ranges |
 | Base64 views | no | `readFileDataBase64`, `readPathDataBase64` |
 | Project roots | `projectRoot`, `readProject` | no: take a root from `projectRoot` |
-| Deployed | not yet; `ContentReader`, the same interface, is on every network | not yet |
+| Deployed | not yet; `ContentReader`, the same interface, is on every network | on every network ([Deployments](/docs/reference/deployments)) |
 
 `ContentReaderV2` replaces `ContentReader`, which is deprecated but stays deployed
 and keeps working. The two have the same interface, and for every call they return

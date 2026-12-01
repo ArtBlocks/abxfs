@@ -100,7 +100,7 @@ describe("verified canonical deployments", () => {
     for (const d of Object.values(CANONICAL_DEPLOYMENTS)) {
       if (d.addresses !== undefined) expect(d.addresses.fileDataReader, d.name).toBe(dataReaderPin);
     }
-    // Nor ContentReaderV2: a chain lists it only after a verified deployment, and then only at its pin.
+    // ContentReaderV2 has no verified deployment yet, so no chain lists it; once one does, it must be the pin.
     const readerV2Pin = companionPin("packages/contracts-companion/script/DeployReaderV2.s.sol");
     expect(readerV2Pin).toMatch(/^0x[0-9a-fA-F]{40}$/);
     for (const d of Object.values(CANONICAL_DEPLOYMENTS)) {
