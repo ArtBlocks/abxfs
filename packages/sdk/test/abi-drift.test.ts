@@ -48,6 +48,8 @@ interface Target {
 
 const TARGETS: Target[] = [
   { constName: "contentReaderAbi", contractPackage: "contracts-companion", interfacePath: "src/ContentReader.sol:ContentReader" },
+  // ContentReaderV2 has exactly ContentReader's interface, so the one constant serves both readers.
+  { constName: "contentReaderAbi", contractPackage: "contracts-companion", interfacePath: "src/ContentReaderV2.sol:ContentReaderV2" },
   { constName: "fileDataReaderAbi", contractPackage: "contracts-companion", interfacePath: "src/FileDataReader.sol:FileDataReader" },
   { constName: "iProjectPresentationAbi", contractPackage: "contracts-projects", interfacePath: "src/interfaces/IProjectPresentation.sol:IProjectPresentation" },
   {

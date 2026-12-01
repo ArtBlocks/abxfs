@@ -57,7 +57,8 @@ the exact source through solc's metadata hash):
   `FileStore`, `DirectoryStore`. Because the backend addresses are part of every
   chunk id, identical bytes uploaded to any chain produce identical CIDs. A CID does not say which chain holds
   it, so a content URL names the chain to read: `<chain id>-<root>.<content domain>`.
-- **Companions:** `IpfsCidResolver`, the stateless `ContentReader` and `ProjectPresentation`.
+- **Companions:** `IpfsCidResolver`, the stateless `ContentReader` and `ProjectPresentation`
+  (and, once deployed, `ContentReaderV2` and `FileDataReader`).
 - **Org layer:** `OrgMeta` (which deploys `ProjectLinks`), `OrgFactory` and
   `Lens`, each with its own salt. The factory's five components (`ProjectHook`,
   `ProjectEnumeration`, `OrgMinter`, `ProjectCard`, `ProjectTraits`) are not
@@ -100,6 +101,11 @@ new factories do not change stored CIDs.
 ([Read files from contracts](/docs/reference/contract-reads)), is not deployed yet.
 It joins this table, and the SDK's address book, on each network where a deployment
 is verified.
+
+`ContentReaderV2` is the content reader to use: `ContentReader`'s interface and
+results for a fraction of the gas. It is not deployed yet, and joins this table and the SDK's address book
+(`contentReaderV2`) the same way. `ContentReader` is deprecated but stays: the
+current presentation generation reads through it.
 
 ### Original generation: six networks only
 

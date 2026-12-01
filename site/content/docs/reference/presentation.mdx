@@ -164,9 +164,13 @@ whose animation and external links both use that older renderer.
 
 ## Native Solidity reads
 
-`ContentReader` is a stateless companion with immutable file/directory store
+`ContentReaderV2` is a stateless companion with immutable file/directory store
 addresses and no roles or ETH. It adds no mutable content registry and changes no
-CIDs. Its view calls return MIME type and bytes:
+CIDs. Its view calls return MIME type and bytes. It replaces `ContentReader`, which
+is deprecated but stays deployed and keeps working: the two take the same calls and
+give the same results, `ContentReaderV2` for a fraction of the gas. `ContentReaderV2`
+is not deployed yet; until it is, `ContentReader` serves the same calls
+([Read files from contracts](/docs/reference/contract-reads#contentreaderv2)).
 
 ```solidity
 (string memory mime, bytes memory data) = reader.readPath(root, "index.html", 8192, 32);
@@ -178,19 +182,24 @@ bytes32 selected = reader.projectRoot(org, tokenId, 0, "");
 (mime, data) = reader.readProject(org, tokenId, 0, "stable", "index.html", 8192, 32);
 ```
 
-Native reads support raw and FastLZ storage: `FileStore.readChunk` decompresses the
-storage backend. They reject file-level codecs, including gzip, Brotli and Zstandard;
+Native reads support raw and FastLZ storage: the FastLZ backend inflates its chunks. They reject file-level codecs, including gzip, Brotli and Zstandard;
 use the SDK or chain gateway to decode those. Whole-file reads check recorded byte
 and chunk totals before allocating content. Range limits include the full decoded
 sizes of touched boundary chunks, not just returned bytes. Limits bound bytes and
 chunk reads, not backend gas; Solidity callers containing failures should also cap
 call gas. `projectRoot` follows the org's own configure hook, including older orgs;
 it is a content convenience, not proof of factory registration. Choosing between the
-two readers is covered in [Read files from contracts](/docs/reference/contract-reads).
+readers is covered in [Read files from contracts](/docs/reference/contract-reads).
+
+The presentation renderer reads Embedded content through `ContentReader`, its
+immutable constructor argument, and every org of the current generation keeps that
+renderer, so presentation keeps reading through `ContentReader`. A renderer over
+`ContentReaderV2` would be a new contract and, for new orgs, a new factory
+generation.
 
 ## Read a file's stored data
 
-`ContentReader` refuses a file with a codec. Its data-level counterpart,
+The content readers refuse a file with a codec. Its data-level counterpart,
 `FileDataReader`, returns such a file's stored data in one call, labelled with its
 codec and `outputHash`, with base64 views for data URIs. See
 [Read files from contracts](/docs/reference/contract-reads).
@@ -202,6 +211,7 @@ Deploy one with the reader address, root, path and explicit limits, then encode 
 adapter as both reader and pointer:
 
 ```solidity
+// `reader` is ContentReaderV2 where it is deployed, else ContentReader: the adapter takes either.
 AbxContentReader adapter = new AbxContentReader(address(reader), root, "index.html", 8192, 32);
 bytes memory readerValue = abi.encode(address(adapter), address(adapter));
 bytes memory data = adapter.read(address(adapter));
@@ -214,9 +224,10 @@ remain unsupported. This adapter supplies bytes to an ABX field; it does not giv
 older ABX FS org the new presentation renderer.
 
 The adapter's constructor accepts any reader address, so these guarantees hold only
-when its `reader()` is the canonical `ContentReader`. Before relying on an adapter,
-check its `reader()` against `contentReader` in the SDK's address book
-(`requireCanonicalAddresses(chainId).contentReader`).
+when its `reader()` is a canonical content reader. Before relying on an adapter,
+check its `reader()` against `contentReaderV2` or `contentReader` in the SDK's
+address book (`requireCanonicalAddresses(chainId)`). An adapter's reader is fixed: an
+adapter over `ContentReaderV2` is a new adapter.
 
 ## Factory generations stay available
 

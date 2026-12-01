@@ -825,6 +825,7 @@ export class AbxfsClient {
     return lockPresentation({ publicClient: this.publicClient, walletClient: this.walletClient! }, this.addresses, this._requireOrg(), tokenId, mask, expectedCommitment, reviewed);
   }
 
+  /** A file's content through `ContentReaderV2` when the address book names it, else `ContentReader`. */
   readNativeFile(cid: AbxfsCid, limits: NativeReadLimits) {
     return readNativeFile(this.publicClient, this.addresses, cid, limits);
   }

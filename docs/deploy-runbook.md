@@ -53,7 +53,7 @@ node scripts/verify-sources.mjs <chainId> both --addresses /tmp/candidate-addres
 ```
 
 The JSON is the flat `ContractAddresses` object: all content/resolver/org addresses, plus `contentReader` and
-`projectPresentation`. Use actual deployed addresses read back from the chain, not predictions. The tool also checks
+`projectPresentation` (and `fileDataReader` or `contentReaderV2` where those are being verified). Use actual deployed addresses read back from the chain, not predictions. The tool also checks
 that code exists and that the RPC names the requested chain. The JSON is qualification input, not a registry update;
 keep local deployment inputs out of the repository. No candidate address becomes canonical on the strength of a pin
 alone.
@@ -121,6 +121,36 @@ Promotion follows the verified deployment, per chain: add `fileDataReader` to th
 and run source verification (`scripts/verification-plan.mjs` includes it wherever the book records it). The SDK's ABI,
 its `fileDataReader` address field and the CLI's config key already exist, so a candidate address can be configured
 and rehearsed before promotion.
+
+## Optional: ContentReaderV2
+
+`ContentReaderV2` (`packages/contracts-companion`) has exactly `ContentReader`'s interface and answers every call with
+the same bytes or the same revert, for a fraction of the gas: it copies raw SSTORE2 chunks straight into its return
+value instead of reading each chunk through `FileStore.readChunk`. Like `FileDataReader`, nothing stores its address
+and no factory or generation depends on it, so it can be deployed to a chain at any time after the content layer.
+`ContentReader` stays: the presentation generation's `ProjectPresentation` reads through it, immutably. It is not
+deployed anywhere yet: deploying it, like anything on a production network, needs the maintainers' explicit go-ahead.
+Testnets first, as always.
+
+1. In `packages/contracts-companion`, run the suite, then dry-run `script/DeployReaderV2.s.sol` (no `--broadcast`)
+   and compare its prediction with `pinned()`. `FILE_STORE`, `DIRECTORY_STORE` and `SSTORE2_BACKEND` select the
+   existing stores and raw backend (or default to their predictions); the pin covers all three, so any other backend
+   is refused off a local chain. The deploy is one account and its code, no storage: about 1.6M gas on a legacy
+   chain, about 11.8M under EIP-8037, nearly all of it state (`test_readerV2DeployFitsInitcodeRuntimeAndGasBounds`
+   logs both).
+2. Broadcast that same script. It reads back `fileStore()` and `directoryStore()`, and, because the chunk store and
+   raw backend have no getters (the interface is exactly `ContentReader`'s), requires the code at the address to be
+   this build's, immutables included.
+3. Compare it with the chain's `ContentReader` on real content (`test/ContentReaderV2Fork.t.sol` does this for the
+   13 AB500 files with `ABXFS_FORK_RPC_URL` set to the chain), then verify the source with its three constructor
+   arguments (`node scripts/verify-sources.mjs` includes it once the bundle names `contentReaderV2`).
+4. Add `contentReaderV2` to the chain's entry in `packages/sdk/src/canonical.ts` (`canonical.test.ts` holds it to
+   `pinned()`) and to [Deployments](../site/content/docs/reference/deployments.mdx), with a changeset. From that
+   release on, the SDK's native reads and every client of it go through `ContentReaderV2`; nothing else changes.
+
+The EIP-8037 note above applies here too: on a Glamsterdam chain, send the CREATE2 transaction with the chain's own
+estimate (`forge inspect ContentReaderV2 bytecode`, the same three constructor arguments, salt
+`cast keccak "abx-fs/content-reader-v2"`), then run the script once more to check it.
 
 ## Legacy deployment procedure
 

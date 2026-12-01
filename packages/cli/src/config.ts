@@ -119,6 +119,7 @@ const ADDRESS_KEYS = new Set([
   "projectEnumeration",
   "projectPresentation",
   "contentReader",
+  "contentReaderV2",
   "fileDataReader",
   "ipfsCidResolver",
 ]);

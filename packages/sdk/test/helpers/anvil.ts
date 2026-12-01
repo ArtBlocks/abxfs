@@ -150,8 +150,8 @@ export async function startAnvilWithAbxfs(opts: {
 
 /**
  * Deploy the content layer with its real deploy script (`forge script`, CREATE2 through the keyless deployer), then the
- * IPFS CID resolver and the file-data reader over it, and keep each result as anvil state. The global setup calls this
- * once per run.
+ * IPFS CID resolver, the file-data reader and both native content readers over it, and keep each result as anvil state.
+ * The global setup calls this once per run.
  */
 export async function deployOnce(): Promise<Deployments> {
   const { anvil, rpcUrl } = await spawnAnvil([]);
@@ -181,11 +181,32 @@ export async function deployOnce(): Promise<Deployments> {
       "script/DeployDataReader.s.sol",
     );
     if (!dataReader.FileDataReader) throw new Error("the companion deploy did not emit FileDataReader");
+    // Both native content readers, so the helpers are tested against each (they prefer ContentReaderV2).
+    const reader = await runForgeDeploy(
+      CONTRACTS_COMPANION_DIR,
+      rpcUrl,
+      { FILE_STORE: addresses.fileStore, DIRECTORY_STORE: addresses.directoryStore },
+      "script/DeployReader.s.sol",
+    );
+    if (!reader.ContentReader) throw new Error("the companion deploy did not emit ContentReader");
+    const readerV2 = await runForgeDeploy(
+      CONTRACTS_COMPANION_DIR,
+      rpcUrl,
+      { FILE_STORE: addresses.fileStore, DIRECTORY_STORE: addresses.directoryStore, SSTORE2_BACKEND: addresses.sstore2Backend },
+      "script/DeployReaderV2.s.sol",
+    );
+    if (!readerV2.ContentReaderV2) throw new Error("the companion deploy did not emit ContentReaderV2");
 
     return {
       core: { addresses, state: coreState },
       companion: {
-        addresses: { ...addresses, ipfsCidResolver: companion.IpfsCidResolver, fileDataReader: dataReader.FileDataReader },
+        addresses: {
+          ...addresses,
+          ipfsCidResolver: companion.IpfsCidResolver,
+          fileDataReader: dataReader.FileDataReader,
+          contentReader: reader.ContentReader,
+          contentReaderV2: readerV2.ContentReaderV2,
+        },
         state: await dumpAccounts(rpcUrl),
       },
     };
@@ -327,7 +348,7 @@ async function runForgeDeploy(
 /** Parse lines like `  ChunkStore 0x…` emitted by the Deploy scripts. */
 function parseForgeAddresses(output: string): AddressMap {
   const addrs: AddressMap = {};
-  const re = /^\s*(ChunkStore|Sstore2Backend|FastLzSstore2Backend|FileStore|DirectoryStore|IpfsCidResolver|FileDataReader)\s+(0x[a-fA-F0-9]{40})/gm;
+  const re = /^\s*(ChunkStore|Sstore2Backend|FastLzSstore2Backend|FileStore|DirectoryStore|IpfsCidResolver|FileDataReader|ContentReaderV2|ContentReader)\s+(0x[a-fA-F0-9]{40})/gm;
   let m: RegExpExecArray | null;
   while ((m = re.exec(output)) !== null) {
     addrs[m[1]!] = m[2]! as `0x${string}`;

@@ -97,8 +97,19 @@ export interface ContractAddresses {
   previousGenerations?: OrgGeneration[];
   /** `IpfsCidResolver`: view-only IPFS CIDv1 derivation from on-chain content. */
   ipfsCidResolver?: Address;
-  /** Native bounded on-chain content reader, independent of org generations. */
+  /**
+   * `ContentReader`: the native bounded on-chain content reader, independent of org generations. The current
+   * generation's `ProjectPresentation` reads through it. Deprecated for reads: `contentReaderV2` answers every call the
+   * same for a fraction of the gas, and the native read helpers use it whenever the book names it.
+   */
   contentReader?: Address;
+  /**
+   * `ContentReaderV2`: `ContentReader`'s interface, results and reverts, for a fraction of the gas. Bound, like it, to
+   * the book's store pair and independent of org generations. `readNativeFile`, `readNativePath` and
+   * `readNativeFileRange` read through it when present, else through `contentReader`. Absent until a deployment has
+   * been verified on the chain; a config may name a candidate before then.
+   */
+  contentReaderV2?: Address;
   /**
    * `FileDataReader`: a file's stored data, for any file codec, labelled with its codec and `outputHash`, in one call;
    * the data-level counterpart of `contentReader`. Like it, bound to the book's store pair and independent of org
