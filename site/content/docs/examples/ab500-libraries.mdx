@@ -110,7 +110,7 @@ On Sepolia, the endpoints used (Alchemy, publicnode, Tenderly) refuse any `eth_c
 past 2<sup>24</sup> of execution gas, a client bug since fixed in geth, erigon and
 reth (reth's fix not yet released), so the fourth check ran through
 `FileDataReader` instead (supplied to each `eth_call` as a state
-override, since it is not deployed yet): every file read whole as data in one
+override, since it had not been deployed yet): every file read whole as data in one
 call and inflated to its `outputHash`, twelve read whole as base64, and Babylon.js
 read as base64 in two range calls whose pages joined to the same result
 ([below](#read-from-a-contract)).
