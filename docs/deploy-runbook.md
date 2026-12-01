@@ -125,9 +125,10 @@ and rehearsed before promotion.
 
 ## Optional: ContentReaderV2
 
-`ContentReaderV2` (`packages/contracts-companion`) has exactly `ContentReader`'s interface and answers every call with
-the same bytes or the same revert, for a fraction of the gas: it copies raw SSTORE2 chunks straight into its return
-value instead of reading each chunk through `FileStore.readChunk`. Like `FileDataReader`, nothing stores its address
+`ContentReaderV2` (`packages/contracts-companion`) has exactly `ContentReader`'s interface and, given the gas
+`ContentReader` needs, answers every call with the same bytes or the same revert, for a fraction of that gas (with less
+gas, either may fail and the revert data can differ). It copies raw SSTORE2 chunks straight into its return value
+instead of reading each chunk through `FileStore.readChunk`. Like `FileDataReader`, nothing stores its address
 and no factory or generation depends on it, so it can be deployed to a chain at any time after the content layer.
 `ContentReader` stays: the presentation generation's `ProjectPresentation` reads through it, immutably. It is not
 deployed anywhere yet: deploying it, like anything on a production network, needs the maintainers' explicit go-ahead.

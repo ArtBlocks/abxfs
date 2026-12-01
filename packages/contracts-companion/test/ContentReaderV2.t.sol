@@ -13,6 +13,7 @@ import {IChunkStore} from "@abxfs/core/interfaces/IChunkStore.sol";
 import {IFileStore} from "@abxfs/core/interfaces/IFileStore.sol";
 import {IStorageBackend} from "@abxfs/core/interfaces/IStorageBackend.sol";
 import {LibZip} from "solady/utils/LibZip.sol";
+import {SSTORE2} from "solady/utils/SSTORE2.sol";
 
 /// @dev A readable backend that serves each input honestly while ChunkStore records it, then misbehaves however a test
 ///      sets. A backend may change its behaviour at any time; ChunkStore is what must contain it, for both readers.
@@ -175,6 +176,31 @@ contract HostileReaderStores {
     function locateByte(bytes32, uint256 offset) external view returns (uint256, uint256, bytes32, uint256) {
         uint256[3] memory l = _located[offset];
         return (l[0], l[1], bytes32(l[0] + 1), l[2]);
+    }
+}
+
+/// @dev A backend that keeps each input as SSTORE2 code, as the raw backend does, but says it is not EVM-readable: so
+///      ChunkStore records its chunks without checking them and refuses to read them, and each pointer's code is exactly
+///      its chunk's data, as a raw chunk's is.
+contract UnreadableSstore2Backend is IStorageBackend {
+    function store(bytes calldata input, address) external returns (bytes32) {
+        return bytes32(uint256(uint160(SSTORE2.write(input))));
+    }
+
+    function readable() external pure returns (bool) {
+        return false;
+    }
+
+    function retrieve(bytes32) external pure returns (bytes memory) {
+        revert NotEvmReadable();
+    }
+
+    function retrieval() external pure returns (bytes32, string memory) {
+        return ("evm-log", "");
+    }
+
+    function maxInputSize() external pure returns (uint256) {
+        return 24_575;
     }
 }
 
@@ -929,8 +955,9 @@ contract ContentReaderV2Test is BaseCompanionTest {
         assertEq(ret, abi.encode("text/plain", slice(content, 1_000, 2_000)));
     }
 
-    /// The raw-backend address only picks which chunks are copied directly: over the FastLZ backend, no backend, or an
-    /// arbitrary contract, a reader still answers exactly as `ContentReader` does, only at more gas.
+    /// The raw-backend address picks which chunks are copied directly. Over these three (the FastLZ backend, none, and a
+    /// contract that is no backend), no chunk's code is its recorded data, so every chunk goes through the store and the
+    /// answers are `ContentReader`'s, at more gas. That is not true of any address: see the next test.
     function test_anotherRawBackendStillReadsAlike() public {
         (bytes32 mixedCid, bytes memory mixedContent) = mixedFile();
         bytes memory content = deterministicBytes(50_000, "other backend");
@@ -945,6 +972,26 @@ contract ContentReaderV2Test is BaseCompanionTest {
             (, ret) = same(address(v1), r, rangeCall(mixedCid, 8_000, 20_000, MAX, MAX), gasleft() - 100_000);
             assertEq(ret, abi.encode("text/plain", slice(mixedContent, 8_000, 20_000)));
         }
+    }
+
+    /// Over a raw-backend address whose pointers hold their chunks' data as code but whose own `retrieve` refuses, only
+    /// integrity holds: such a reader serves the recorded bytes (they hash to the record), where `ContentReader` and
+    /// `ChunkStore.read` refuse. Equivalence needs the canonical `Sstore2Backend`, which is why the deploy script pins it.
+    function test_overAnotherRawBackendOnlyIntegrityHolds() public {
+        UnreadableSstore2Backend other = new UnreadableSstore2Backend();
+        ContentReaderV2 r = new ContentReaderV2(address(directoryStore), address(fileStore), address(other));
+        bytes memory content = deterministicBytes(300, "only integrity");
+        bytes32[] memory ids = new bytes32[](1);
+        ids[0] = chunkStore.write(address(other), content, keccak256(content), uint48(content.length));
+        uint256[] memory sizes = new uint256[](1);
+        sizes[0] = content.length;
+        bytes memory data = fileCall(createFileFromChunks(ids, sizes, "text/plain"), MAX, MAX);
+        (bool ok1, bytes memory r1) = address(v1).staticcall(data);
+        (bool ok2, bytes memory r2) = address(r).staticcall(data);
+        assertFalse(ok1);
+        assertEq(r1, abi.encodeWithSelector(IChunkStore.RetrieveFailed.selector, ids[0], address(other)));
+        assertTrue(ok2);
+        assertEq(r2, abi.encode("text/plain", content));
     }
 
     // ---- projects --------------------------------------------------------
@@ -1190,6 +1237,113 @@ contract ContentReaderV2Test is BaseCompanionTest {
         (bool ok, bytes memory ret) = same(address(h1), address(h2), data, 10_000_000);
         assertTrue(ok, "expected both to succeed");
         assertEq(ret, expected, "return data");
+    }
+
+    // ---- inconsistent stores, with raw chunks the reader copies directly ----------------------
+
+    /// @dev Stores whose records all name the raw backend at one real SSTORE2 pointer holding `chunk`, so the direct copy
+    ///      succeeds while the store reports sizes or range ends that disagree with it. Every chunk is `chunk`.
+    function directStores(uint256 size, uint256 count, uint256 chunkCount, bytes memory chunk)
+        internal
+        returns (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2)
+    {
+        s = new HostileReaderStores();
+        h1 = new ContentReader(address(s), address(s));
+        h2 = new ContentReaderV2(address(s), address(s), address(raw));
+        bytes[] memory c = new bytes[](chunkCount);
+        uint48[] memory recorded = new uint48[](chunkCount);
+        for (uint256 i; i < chunkCount; i++) {
+            (c[i], recorded[i]) = (chunk, uint48(chunk.length));
+        }
+        s.set(size, count, c, recorded);
+        s.setRecordBackend(address(raw), bytes32(uint256(uint160(SSTORE2.write(chunk)))));
+    }
+
+    function chunk300() internal pure returns (bytes memory) {
+        return deterministicBytes(300, "copied directly");
+    }
+
+    /// Three chunks of 300 bytes in a file said to be 556: the second is longer than the 256 bytes left, so it is refused
+    /// although its copy would succeed.
+    function test_aDirectCopyStaysWithinTheBytesLeft() public {
+        (, ContentReader h1, ContentReaderV2 h2) = directStores(556, 3, 3, chunk300());
+        sameRevert(h1, h2, fileCall(0, MAX, 3), err(ContentReaderV2.InvalidFileLength.selector));
+    }
+
+    /// The same file with the third chunk missing from the store: the oversized second chunk stops the read before the
+    /// third is asked for.
+    function test_anOversizedChunkStopsTheRead() public {
+        (, ContentReader h1, ContentReaderV2 h2) = directStores(556, 3, 2, chunk300());
+        sameRevert(h1, h2, fileCall(0, MAX, 3), err(ContentReaderV2.InvalidFileLength.selector));
+    }
+
+    /// A range whose first end is said to start a whole chunk before it: the skipped bytes are all of the chunk.
+    function test_aDirectCopyMayNotEndInsideTheSkippedBytes() public {
+        (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2) = directStores(600, 2, 2, chunk300());
+        s.setLocate(300, 0, 0, 300);
+        s.setLocate(309, 1, 300, 300);
+        sameRevert(h1, h2, rangeCall(0, 300, 10, MAX, 2), err(ContentReaderV2.InvalidFileLength.selector));
+    }
+
+    /// The last end says its chunk is 400 bytes; it is 300. The chunks yield the range but fall short of the bytes the
+    /// ends promised.
+    function test_aRangeShortOfItsReadBytesIsRefused() public {
+        (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2) = directStores(600, 2, 2, chunk300());
+        s.setLocate(10, 0, 0, 300);
+        s.setLocate(309, 1, 300, 400);
+        sameRevert(h1, h2, rangeCall(0, 10, 300, MAX, 2), err(ContentReaderV2.InvalidFileLength.selector));
+    }
+
+    /// The last end says its chunk ends at byte 600, before the range does at 650: the chunks add up to the bytes the
+    /// ends promised but yield 50 bytes too few, which would otherwise be returned unwritten.
+    function test_aRangeShortOfItsLengthIsRefused() public {
+        (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2) = directStores(700, 2, 2, chunk300());
+        s.setLocate(100, 0, 0, 300);
+        s.setLocate(649, 1, 300, 300);
+        sameRevert(h1, h2, rangeCall(0, 100, 550, MAX, 2), err(ContentReaderV2.InvalidFileLength.selector));
+    }
+
+    /// Ends whose chunks are said to hold fewer bytes than the range are refused before any chunk is read (the second and
+    /// third are missing from the store).
+    function test_endsShorterThanTheRangeAreRefusedBeforeAnyRead() public {
+        (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2) = directStores(700, 3, 1, chunk300());
+        s.setLocate(0, 0, 0, 300);
+        s.setLocate(399, 2, 300, 50);
+        sameRevert(h1, h2, rangeCall(0, 0, 400, MAX, 3), err(ContentReaderV2.InvalidFileLength.selector));
+    }
+
+    /// The returned length is refused before the range's ends are asked for, inconsistent as they are here.
+    function test_theReturnedLengthIsRefusedBeforeTheEnds() public {
+        (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2) = directStores(600, 2, 2, chunk300());
+        s.setLocate(10, 0, 20, 300);
+        s.setLocate(19, 0, 0, 300);
+        sameRevert(
+            h1,
+            h2,
+            rangeCall(0, 10, 10, 9, 2),
+            abi.encodeWithSelector(ContentReaderV2.ByteLimitExceeded.selector, 10, 9)
+        );
+    }
+
+    /// For contrast: records that agree with the chunks, copied directly under the same kind of store, are served.
+    function test_consistentRecordsAreCopiedDirectlyAndServed() public {
+        (, ContentReader h1, ContentReaderV2 h2) = directStores(600, 2, 2, chunk300());
+        sameReturn(h1, h2, fileCall(0, 600, 2), abi.encode("text/plain", bytes.concat(chunk300(), chunk300())));
+    }
+
+    /// Over the canonical stores, a chunk of another backend whose pointer happens to hold exactly its data as SSTORE2
+    /// code is still read through ChunkStore, which refuses it: only the raw backend's chunks are copied directly.
+    function test_onlyTheRawBackendsChunksAreCopiedDirectly() public {
+        UnreadableSstore2Backend other = new UnreadableSstore2Backend();
+        bytes memory content = chunk300();
+        bytes32[] memory ids = new bytes32[](1);
+        ids[0] = chunkStore.write(address(other), content, keccak256(content), uint48(content.length));
+        uint256[] memory sizes = new uint256[](1);
+        sizes[0] = content.length;
+        bytes32 cid = createFileFromChunks(ids, sizes, "text/plain");
+        bothRevert(
+            fileCall(cid, MAX, 1), abi.encodeWithSelector(IChunkStore.RetrieveFailed.selector, ids[0], address(other))
+        );
     }
 
     function readChunkError(bytes32 cid, uint256 index) internal view returns (bytes memory e) {

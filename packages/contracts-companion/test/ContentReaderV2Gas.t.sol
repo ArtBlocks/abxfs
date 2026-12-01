@@ -9,8 +9,10 @@ import {ContentReaderV2} from "../src/ContentReaderV2.sol";
 /// @notice What `ContentReaderV2` costs against `ContentReader` for the same calls. Each call is measured by `GasMeter`,
 ///         a raw static call whose return data is never copied, so the size of what a reader returns costs the test
 ///         nothing. "Warm" measures after both readers have read the file once (every account and slot warm); "cold"
-///         after `vm.cool` on the stores, the backends, every chunk contract and both readers. Every read is also
-///         checked for the same return bytes from both readers.
+///         after `vm.cool` on the stores, the backends, every chunk contract and both readers, which cools their storage
+///         slots but leaves the accounts themselves warm. So "cold" understates the saving: each account `ContentReader`
+///         touches and `ContentReaderV2` does not would cost another 2,500 gas on a fully cold call (the fork test's
+///         Babylon figures are fully cold). Every read is also checked for the same return bytes from both readers.
 contract ContentReaderV2GasTest is BaseCompanionTest {
     ContentReader internal v1;
     ContentReaderV2 internal v2;

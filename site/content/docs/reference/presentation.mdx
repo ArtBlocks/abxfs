@@ -167,8 +167,9 @@ whose animation and external links both use that older renderer.
 `ContentReaderV2` is a stateless companion with immutable file/directory store
 addresses and no roles or ETH. It adds no mutable content registry and changes no
 CIDs. Its view calls return MIME type and bytes. It replaces `ContentReader`, which
-is deprecated but stays deployed and keeps working: the two take the same calls and
-give the same results, `ContentReaderV2` for a fraction of the gas. `ContentReaderV2`
+is deprecated but stays deployed and keeps working: the two take the same calls and,
+given the gas `ContentReader` needs, give the same results; `ContentReaderV2` needs a
+fraction of that gas. `ContentReaderV2`
 is not deployed yet; until it is, `ContentReader` serves the same calls
 ([Read files from contracts](/docs/reference/contract-reads#contentreaderv2)).
 

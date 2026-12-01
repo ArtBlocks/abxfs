@@ -102,8 +102,8 @@ new factories do not change stored CIDs.
 ([Read files from contracts](/docs/reference/contract-reads)). Like the rest of this
 table, it is at the same address on all eight networks.
 
-`ContentReaderV2` is the content reader to use: `ContentReader`'s interface and
-results for a fraction of the gas. It is not deployed yet. It joins this table, and
+`ContentReaderV2` is the content reader to use: `ContentReader`'s interface and,
+given the gas `ContentReader` needs, its results, for a fraction of that gas. It is not deployed yet. It joins this table, and
 the SDK's address book as `contentReaderV2`, on each network where a deployment is
 verified. `ContentReader` is deprecated but stays: the current presentation
 generation reads through it.

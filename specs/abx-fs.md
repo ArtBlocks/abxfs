@@ -597,7 +597,8 @@ that validates roots against `FileStore` and `DirectoryStore`, and the token met
   caller's.
 - **Changing `ContentReader` in place, or a cheaper read path in a store.** `ContentReader` is immutable and is the
   presentation renderer's constructor argument; the stores are the content layer (§4). `ContentReaderV2` is a separate
-  companion with exactly `ContentReader`'s interface and the same return value or revert data for every call: it copies
+  companion with exactly `ContentReader`'s interface and, given the gas `ContentReader` needs, the same return value or
+  revert data for every call (with less gas, either may fail and the revert data can differ): it copies
   raw SSTORE2 chunks straight into its return value (checked against each chunk's `dataHash`) where `ContentReader`
   reads every chunk through `FileStore.readChunk`. FastLZ chunks still go through `ChunkStore.read`: inflation dominates
   their cost, so reading around it would save little. Clients move by changing an address; the current presentation
