@@ -1,5 +1,18 @@
 # @artblocks/abxfs-cli
 
+## 0.6.0
+
+### Minor Changes
+
+- 74cf3b2: Add the `FileDataReader` companion to the SDK and CLI: `ContractAddresses.fileDataReader`, `fileDataReaderAbi`, `readNativeFileData`, `readNativePathData` and `readNativeFileDataRange` (a file's stored data for any codec, whole or as a range, in one call), and `decodeFileData`, the decode-and-check `readFile` now uses. No chain lists the reader until a deployment is verified; the CLI accepts a `fileDataReader` address in config, and `abxfs dev --companion` deploys it and `ContentReader` locally. Nothing existing changes.
+
+### Patch Changes
+
+- Updated dependencies [7213c62]
+- Updated dependencies [74cf3b2]
+  - @artblocks/abxfs-sdk@0.6.0
+  - @artblocks/abxfs-pinning@0.1.7
+
 ## 0.5.0
 
 ### Minor Changes
