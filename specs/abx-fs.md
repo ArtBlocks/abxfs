@@ -64,7 +64,7 @@ CREATE2 salts:
 | `keccak256("abx-fs/ipfs-cid-resolver")` | `IpfsCidResolver` |
 | `keccak256("abx-fs/content-reader")` | `ContentReader` |
 | `keccak256("abx-fs/content-reader-v2")` | `ContentReaderV2` (proposed companion; no deployment yet) |
-| `keccak256("abx-fs/file-data-reader")` | `FileDataReader` (proposed companion; no deployment yet) |
+| `keccak256("abx-fs/file-data-reader")` | `FileDataReader` (companion) |
 | `keccak256("abx-fs/project-presentation")` | `ProjectPresentation` |
 | `keccak256("abx-fs/org-meta")` | `OrgMeta` |
 | `keccak256("abx-fs/org-factory")` | `OrgFactory` |

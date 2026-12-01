@@ -198,14 +198,12 @@ gas; a contract that must contain a failure should also cap the call's gas.
 
 ### Deployment
 
-`FileDataReader` is not deployed yet. Its address is pinned, as every ABX FS
-contract's is: it lands at the same address on every chain through the keyless
-CREATE2 deployer, over the canonical stores, and the deploy script refuses any other
-build (`packages/contracts-companion/script/DeployDataReader.s.sol`). Once a
-deployment is verified on a chain, the address joins
-[Deployments](/docs/reference/deployments) and the SDK's address book as
-`fileDataReader`. Until then a call to the predicted address reaches no code and
-returns nothing.
+`FileDataReader` is deployed at `0xD8811C01eFa6d3dC74393e5d08331CC621d1B4F8` on every network
+in [Deployments](/docs/reference/deployments), and the SDK's address book lists it as
+`fileDataReader`. Its address is pinned, as every ABX FS contract's is: it lands at
+the same address on every chain through the keyless CREATE2 deployer, over the
+canonical stores, and the deploy script refuses any other build
+(`packages/contracts-companion/script/DeployDataReader.s.sol`).
 
 In TypeScript, `readNativeFileData`, `readNativePathData` and
 `readNativeFileDataRange` make the same calls and `decodeFileData` recovers the
