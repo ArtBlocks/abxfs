@@ -419,7 +419,18 @@ contract ContentReaderV2Test is BaseCompanionTest {
             )
         );
         assertEq(n2, n1);
-        assertEq(n2.length, 0);
+        assertNoCodeRevert(n2, address(0x456));
+    }
+
+    /// @dev The revert of a call that decodes the empty answer of an address with no code: no data on chain. At `-vvv`
+    ///      (as CI runs) forge's revert diagnostics replace it with their own message, for both readers alike.
+    function assertNoCodeRevert(bytes memory ret, address target) internal pure {
+        if (ret.length == 0) return;
+        assertEq(
+            ret,
+            abi.encode(string.concat("call to non-contract address ", vm.toString(target))),
+            "no data, or forge's diagnostic"
+        );
     }
 
     function deployError(bytes memory initCode) internal returns (bytes memory e) {
@@ -992,8 +1003,7 @@ contract ContentReaderV2Test is BaseCompanionTest {
             abi.encodeCall(ContentReader.projectRoot, (address(emptyOrg), 1, 0, "")),
             abi.encodeWithSignature("Panic(uint256)", 0x11)
         );
-        // An org with no code, and a hook whose answer is too short to decode: no data, from both.
-        bothRevert(abi.encodeCall(ContentReader.projectRoot, (address(0xbeef), 1, 0, "")), "");
+        // A hook whose answer is too short to decode: no data, from both. (An org with no code has its own test.)
         bothRevert(
             abi.encodeCall(ContentReader.projectRoot, (address(new ReaderOrg(address(new ShortHook()))), 1, 0, "")), ""
         );
@@ -1001,6 +1011,17 @@ contract ContentReaderV2Test is BaseCompanionTest {
         bytes memory dirty = abi.encodeCall(ContentReader.projectRoot, (address(oldOrg), 1, 0, ""));
         dirty[4] = 0x01;
         bothRevert(dirty, "");
+    }
+
+    /// An org with no code: both readers fail decoding its empty answer, with no data. Its own test, because at `-vvv`
+    /// forge's revert diagnostics rewrite this revert, and every later empty revert in the same test, alike for both.
+    function test_projectsOfAnOrgWithNoCodeRevertAlike() public view {
+        (bool ok, bytes memory ret) = both(abi.encodeCall(ContentReader.projectRoot, (address(0xbeef), 1, 0, "")));
+        assertFalse(ok);
+        assertNoCodeRevert(ret, address(0xbeef));
+        (ok, ret) = both(projectCall(address(0xbeef), 1, 0, "", "", MAX, MAX));
+        assertFalse(ok);
+        assertNoCodeRevert(ret, address(0xbeef));
     }
 
     function projectCall(
