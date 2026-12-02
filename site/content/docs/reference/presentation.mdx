@@ -169,8 +169,7 @@ addresses and no roles or ETH. It adds no mutable content registry and changes n
 CIDs. Its view calls return MIME type and bytes. It replaces `ContentReader`, which
 is deprecated but stays deployed and keeps working: the two take the same calls and,
 for content in ABX FS's own backends, give the same results; `ContentReaderV2` usually
-needs a fraction of the gas. `ContentReaderV2`
-is not deployed yet; until it is, `ContentReader` serves the same calls
+needs a fraction of the gas. Both are deployed on every network
 ([Read files from contracts](/docs/reference/contract-reads#contentreaderv2)).
 
 ```solidity

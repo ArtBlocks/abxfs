@@ -100,11 +100,12 @@ describe("verified canonical deployments", () => {
     for (const d of Object.values(CANONICAL_DEPLOYMENTS)) {
       if (d.addresses !== undefined) expect(d.addresses.fileDataReader, d.name).toBe(dataReaderPin);
     }
-    // ContentReaderV2 has no verified deployment yet, so no chain lists it; once one does, it must be the pin.
+    // ContentReaderV2 is deployed and verified on every canonical chain, at the pin.
     const readerV2Pin = companionPin("packages/contracts-companion/script/DeployReaderV2.s.sol");
     expect(readerV2Pin).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(book.contentReaderV2).toBe(readerV2Pin);
     for (const d of Object.values(CANONICAL_DEPLOYMENTS)) {
-      if (d.addresses?.contentReaderV2 !== undefined) expect(d.addresses.contentReaderV2, d.name).toBe(readerV2Pin);
+      if (d.addresses !== undefined) expect(d.addresses.contentReaderV2, d.name).toBe(readerV2Pin);
     }
     expect(book.projectPresentation).toBe(companionPin("packages/contracts-projects/script/DeployPresentation.s.sol"));
     expect(book.orgMeta).toBe(previous.orgMeta); // Both factory generations bind this same immutable renderer.

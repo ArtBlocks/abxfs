@@ -16,7 +16,7 @@ differ in what they return.
 | Byte ranges | `readFileRange`, of the content | `readFileDataRange`, of the data, and aligned base64 ranges |
 | Base64 views | no | `readFileDataBase64`, `readPathDataBase64` |
 | Project roots | `projectRoot`, `readProject` | no: take a root from `projectRoot` |
-| Deployed | not yet; `ContentReader`, the same interface, is on every network | on every network ([Deployments](/docs/reference/deployments)) |
+| Deployed | on every network ([Deployments](/docs/reference/deployments)) | on every network ([Deployments](/docs/reference/deployments)) |
 
 `ContentReaderV2` replaces `ContentReader`, which is deprecated but stays deployed
 and keeps working. The two have the same interface, and for content in ABX FS's own
@@ -319,14 +319,13 @@ small file of tiny chunks that are not raw can cost it slightly more (above).
 
 ### Deployment
 
-`ContentReaderV2` is not deployed yet. Its address is pinned, as every ABX FS
+`ContentReaderV2` is deployed at `0xF4375c699bBBb0eD6F2F837e5cFb0b4aFe64DDAd` on all eight networks
+([Deployments](/docs/reference/deployments)). Its address is pinned, as every ABX FS
 contract's is: it lands at the same address on every chain through the keyless
 CREATE2 deployer, over the canonical stores and raw backend, and the deploy script
-refuses any other build (`packages/contracts-companion/script/DeployReaderV2.s.sol`). Once a deployment is
-verified on a chain, the address joins [Deployments](/docs/reference/deployments) and
-the SDK's address book as `contentReaderV2`, and the SDK's native reads use it from
-then on ([SDK](/docs/reference/sdk#native-content-and-project-presentation)). Until
-then a call to the pinned address reaches no code and returns nothing.
+refuses any other build (`packages/contracts-companion/script/DeployReaderV2.s.sol`).
+The SDK's address book lists it as `contentReaderV2`, and the SDK's native reads use
+it ([SDK](/docs/reference/sdk#native-content-and-project-presentation)).
 
 ### What keeps reading through ContentReader
 
