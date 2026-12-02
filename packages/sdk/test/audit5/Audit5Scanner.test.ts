@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSecretLikePath, sniffSecretContent, sniffSecret, sniffSecretSource, isSecretLikeName, normalizeSecretName } from "../../src/secret-names.js";
 
-const gc = (globalThis as { gc?: () => void }).gc;
 const enc = (s: string) => new TextEncoder().encode(s);
 const time = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };
 const rep = (s: string, n: number) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
@@ -138,14 +137,13 @@ describe("Audit5 bypasses", () => {
   it("a 1 GB source is scanned in bounded memory (head + tail, no whole-file read)", () => {
     const size = 1024 * 1024 * 1024;
     let maxRead = 0;
-    const src = { size, read: (a: number, b: number) => { maxRead = Math.max(maxRead, b - a); const x = new Uint8Array(b - a).fill(120); return x; } };
-    gc?.();
-    const before = process.memoryUsage().rss;
+    let totalRead = 0;
+    const src = { size, read: (a: number, b: number) => { maxRead = Math.max(maxRead, b - a); totalRead += b - a; const x = new Uint8Array(b - a).fill(120); return x; } };
     const r = sniffSecretSource(src, "big.txt");
-    const grown = process.memoryUsage().rss - before;
     expect(r.partial).toBe(true);
     expect(maxRead).toBeLessThanOrEqual(1024 * 1024);
-    expect(grown).toBeLessThan(100 * 1024 * 1024);
+    // RSS is shared with every test in the worker, so the bound is on what the scanner asks for: 4 MiB head + 4 MiB tail.
+    expect(totalRead).toBeLessThan(9 * 1024 * 1024);
   });
   it("a file over 2 GiB is flagged tooLarge and only its ends are read", () => {
     const src = { size: 3 * 1024 ** 3, read: (a: number, b: number) => new Uint8Array(b - a).fill(120) };
