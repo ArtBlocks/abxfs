@@ -46,6 +46,12 @@ export function verificationInventory(a, discovered) {
       "constructor(address,address,address)", a.directoryStore, a.fileStore, a.sstore2Backend,
     ]));
   }
+  // So is ContentReaderV2 (no generation depends on it; ProjectPresentation keeps ContentReader).
+  if (a.contentReaderV2) {
+    contracts.push(item("contracts-companion", "ContentReaderV2", a.contentReaderV2, [
+      "constructor(address,address,address)", a.directoryStore, a.fileStore, a.sstore2Backend,
+    ]));
+  }
   return contracts;
 }
 
