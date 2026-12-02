@@ -37,6 +37,7 @@ const ABXFS_ADDRESSES: ContractAddresses = Object.freeze({
   lens: "0x28f30bB97Fb2a29Bf19b3AB04323B186ba461DE5",
   contentReader: "0xe6d62620A284565B7F0B3581A6972BA3Be5C8B13",
   fileDataReader: "0xD8811C01eFa6d3dC74393e5d08331CC621d1B4F8",
+  contentReaderV2: "0xF4375c699bBBb0eD6F2F837e5cFb0b4aFe64DDAd",
   projectPresentation: "0x5F7801b644596d68c3bbcf2f08ac56641745775F",
   previousGenerations: Object.freeze([]) as unknown as OrgGeneration[],
 } satisfies ContractAddresses);

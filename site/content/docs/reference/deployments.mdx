@@ -57,8 +57,8 @@ the exact source through solc's metadata hash):
   `FileStore`, `DirectoryStore`. Because the backend addresses are part of every
   chunk id, identical bytes uploaded to any chain produce identical CIDs. A CID does not say which chain holds
   it, so a content URL names the chain to read: `<chain id>-<root>.<content domain>`.
-- **Companions:** `IpfsCidResolver`, the stateless `ContentReader`, `FileDataReader` and
-  `ProjectPresentation` (and, once deployed, `ContentReaderV2`).
+- **Companions:** `IpfsCidResolver`, the stateless `ContentReaderV2` and `ContentReader`,
+  `FileDataReader` and `ProjectPresentation`.
 - **Org layer:** `OrgMeta` (which deploys `ProjectLinks`), `OrgFactory` and
   `Lens`, each with its own salt. The factory's five components (`ProjectHook`,
   `ProjectEnumeration`, `OrgMinter`, `ProjectCard`, `ProjectTraits`) are not
@@ -97,16 +97,17 @@ new factories do not change stored CIDs.
 | `ContentReader` | `0xe6d62620A284565B7F0B3581A6972BA3Be5C8B13` |
 | `ProjectPresentation` | `0x5F7801b644596d68c3bbcf2f08ac56641745775F` |
 | `FileDataReader` | `0xD8811C01eFa6d3dC74393e5d08331CC621d1B4F8` |
+| `ContentReaderV2` | `0xF4375c699bBBb0eD6F2F837e5cFb0b4aFe64DDAd` |
 
 `FileDataReader` is the companion that returns a file's stored data for any codec
 ([Read files from contracts](/docs/reference/contract-reads)). Like the rest of this
 table, it is at the same address on all eight networks.
 
 `ContentReaderV2` is the content reader to use: `ContentReader`'s interface and,
-for content in ABX FS's own backends, its results, usually for a fraction of the gas. It is not deployed yet. It joins this table, and
-the SDK's address book as `contentReaderV2`, on each network where a deployment is
-verified. `ContentReader` is deprecated but stays: the current presentation
-generation reads through it.
+for content in ABX FS's own backends, its results, usually for a fraction of the gas. Like the
+rest of this table, it is at the same address on all eight networks, and the SDK's
+address book lists it as `contentReaderV2`. `ContentReader` is deprecated but stays:
+the current presentation generation reads through it.
 
 ### Original generation: six networks only
 

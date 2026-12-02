@@ -108,8 +108,8 @@ export interface ContractAddresses {
    * `ContentReaderV2`: `ContentReader`'s interface and, for content in ABX FS's own backends, its results and reverts,
    * usually for a fraction of the gas (under a gas cap, either may fail and the revert data can differ). Bound, like it, to
    * the book's store pair and independent of org generations. `readNativeFile`, `readNativePath` and
-   * `readNativeFileRange` read through it when present, else through `contentReader`. Absent until a deployment has
-   * been verified on the chain; a config may name a candidate before then.
+   * `readNativeFileRange` read through it when present, else through `contentReader`. Deployed and verified on every
+   * canonical chain.
    */
   contentReaderV2?: Address;
   /**
