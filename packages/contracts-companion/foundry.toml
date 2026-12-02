@@ -20,6 +20,8 @@ fs_permissions = [
   { access = "read", path = "../contracts-core/out" },
   { access = "read", path = "../protobuf-sol/test/fixtures" },
   { access = "read", path = "./test/fixtures" },
+  # ContentReaderV2.t.sol compares the two readers' ABIs from their artifacts.
+  { access = "read", path = "./out" },
 ]
 
 # Branch coverage (`forge coverage` builds without the optimizer, so the pin tests and the gas bounds fail there and are

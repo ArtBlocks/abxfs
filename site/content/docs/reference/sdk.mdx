@@ -251,8 +251,14 @@ at the next page, not a shorter list. Pull the walk through promptly, or start a
 
 See [Project presentation and native reads](/docs/reference/presentation) for Solidity reads, the fixed ABX adapter and delivery semantics.
 
-`ContractAddresses.contentReader` enables `readNativeFile`, `readNativePath`, and
-`readNativeFileRange`. Choose caller budgets explicitly, for example
+`ContractAddresses.contentReaderV2`, or else `contentReader`, enables
+`readNativeFile`, `readNativePath`, and `readNativeFileRange`. The two readers take
+the same calls and, for content in ABX FS's own backends, give the same results; the
+helpers prefer `ContentReaderV2`,
+which usually costs a fraction of the gas, and `nativeContentReader(addresses)` names the one
+they call. No chain's address book lists `contentReaderV2` until a deployment there
+is verified; a config may name a candidate. With neither, these calls raise
+`PresentationCapabilityError` naming `contentReader`. Choose caller budgets explicitly, for example
 `{ maxBytes: 8192n, maxChunks: 32n }`; these are caller limits, not protocol constants. Native
 calls decode raw and FastLZ storage on chain and reject file-level codecs such as
 gzip. Range limits count the entire decoded chunks touched, including bytes outside
@@ -264,8 +270,8 @@ codec, or a range of it, in one call, as a contract gets it from
 [`FileDataReader`](/docs/reference/contract-reads). The result is
 `{ mimeType, codec, outputHash, data }` and is not decoded; `decodeFileData` returns
 the content, refusing with `OutputHashMismatchError` when it does not hash to
-`outputHash` (`readFile` decodes through the same function). No chain's address book
-lists `fileDataReader` until a deployment there is verified; without it these calls
+`outputHash` (`readFile` decodes through the same function). Every canonical
+chain's address book lists `fileDataReader`; a book without it makes these calls
 raise `PresentationCapabilityError` naming the capability.
 
 ```ts
@@ -280,8 +286,8 @@ Presentation is optional per factory generation. Resolve an existing org with
 `projectPresentation` raises `PresentationCapabilityError` and never inherits a
 newer generation's presentation contract.
 An older generation with a different file/directory store pair also loses the
-current `contentReader` and `fileDataReader` capabilities, because those readers
-are immutable to their own stores. Ordinary SDK content reads continue to use the generation's store pair.
+current `contentReader`, `contentReaderV2` and `fileDataReader` capabilities, because
+those readers are immutable to their own stores. Ordinary SDK content reads continue to use the generation's store pair.
 
 ```ts
 import { PresentationSelection, PresentationLock } from "@artblocks/abxfs-sdk";

@@ -43,7 +43,7 @@ contract's address (§1, principle 8), so keep the numbering.
 | Chunks | `ChunkStore`, `IStorageBackend`, `Sstore2Backend`, `FastLzSstore2Backend` | content-addressed chunk records; bytes live in backends |
 | Index | `NodeTree` (abstract), `FileStore`, `DirectoryStore` | trees of immutable nodes listing chunks and entries |
 | IPFS | `IpfsCidResolver` | view-only IPFS CIDv1 derivation from on-chain content |
-| Readers | `ContentReader`, `FileDataReader` (proposed), `AbxContentReader` | view-only reads for contracts, of whole files or byte ranges: content (no codec) and stored data (any codec) |
+| Readers | `ContentReaderV2` (proposed), `ContentReader` (deprecated), `FileDataReader`, `AbxContentReader` | view-only reads for contracts, of whole files or byte ranges: content (no codec) and stored data (any codec) |
 | Projects and orgs | `OrgFactory`, `OrgMeta`, `OrgMinter`, `ProjectHook`, `ProjectEnumeration`, `ProjectCard`, `ProjectTraits`, `ProjectLinks`, `Lens` | [`abx-fs-orgs.md`](./abx-fs-orgs.md) |
 
 Hash prefixes:
@@ -63,6 +63,7 @@ CREATE2 salts:
 | `keccak256("abx-fs/content")` | `ChunkStore`, `Sstore2Backend`, `FastLzSstore2Backend`, `FileStore`, `DirectoryStore` |
 | `keccak256("abx-fs/ipfs-cid-resolver")` | `IpfsCidResolver` |
 | `keccak256("abx-fs/content-reader")` | `ContentReader` |
+| `keccak256("abx-fs/content-reader-v2")` | `ContentReaderV2` (proposed companion; no deployment yet) |
 | `keccak256("abx-fs/file-data-reader")` | `FileDataReader` (companion) |
 | `keccak256("abx-fs/project-presentation")` | `ProjectPresentation` |
 | `keccak256("abx-fs/org-meta")` | `OrgMeta` |
@@ -594,6 +595,15 @@ that validates roots against `FileStore` and `DirectoryStore`, and the token met
   serves every integrator and `eth_call`s alike. Its base64 views exist because an on-chain generator holds a whole
   document in one frame, where memory is quadratic: encoding in the reader's frame keeps the raw data out of the
   caller's.
+- **Changing `ContentReader` in place, or a cheaper read path in a store.** `ContentReader` is immutable and is the
+  presentation renderer's constructor argument; the stores are the content layer (§4). `ContentReaderV2` is a separate
+  companion with exactly `ContentReader`'s interface and, for content in ABX FS's own backends (or any backend whose answer
+  depends only on the chunk), the same return value or revert data for every call, each reader given the gas it needs
+  (under a gas cap either may fail, and the revert data can differ): it copies
+  raw SSTORE2 chunks straight into its return value (checked against each chunk's `dataHash`) where `ContentReader`
+  reads every chunk through `FileStore.readChunk`. FastLZ chunks still go through `ChunkStore.read`: inflation dominates
+  their cost, so reading around it would save little. Clients move by changing an address; the current presentation
+  generation keeps `ContentReader`.
 - **A reader-built `data:` URI for a codec file.** A browser does not apply a content coding to a `data:` URI, so a
   gzip file's data URI only works in a page that inflates it; the reader returns the base64 and the caller frames it.
 - **Required backends, or a per-node backend summary.** Which backends a project uses is derivable off chain.

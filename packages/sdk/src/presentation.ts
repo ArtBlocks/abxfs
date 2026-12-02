@@ -86,6 +86,15 @@ function requireCapability(addresses: ContractAddresses, capability: NativeCapab
   if (!address) throw new PresentationCapabilityError(capability, addresses.orgFactory);
   return address;
 }
+/**
+ * The native content reader the read helpers call: `contentReaderV2` when the book names one, else `contentReader`.
+ * Both have the same interface and, for content in ABX FS's own backends, answer every call the same; `ContentReaderV2`
+ * usually needs a fraction of the gas. Throws
+ * {@link PresentationCapabilityError} for `contentReader` when the book names neither.
+ */
+export function nativeContentReader(addresses: ContractAddresses): Address {
+  return addresses.contentReaderV2 ?? requireCapability(addresses, "contentReader");
+}
 export async function readPresentation(client: PublicClient, addresses: ContractAddresses, org: Address, tokenId: bigint, blockNumber?: bigint): Promise<PresentationConfig> {
   const version = await presentationVersion(client, addresses);
   const abi = version === 1 ? iProjectPresentationAbi.filter(entry => entry.type === "function" && entry.name === "config").map(entry => ({
@@ -218,17 +227,19 @@ export async function lockPresentation(clients: PresentationClients, addresses: 
   return write(clients, addresses, "lock", [org, tokenId, mask, expectedCommitment]);
 }
 export interface NativeReadLimits { maxBytes: bigint; maxChunks: bigint }
+/** A file's content in one `eth_call` to the native content reader ({@link nativeContentReader}). */
 export async function readNativeFile(client: PublicClient, addresses: ContractAddresses, cid: AbxfsCid, limits: NativeReadLimits) {
-  const [mimeType, data] = await client.readContract({ address: requireCapability(addresses, "contentReader"), abi: contentReaderAbi, functionName: "readFile", args: [cid, limits.maxBytes, limits.maxChunks] });
+  const [mimeType, data] = await client.readContract({ address: nativeContentReader(addresses), abi: contentReaderAbi, functionName: "readFile", args: [cid, limits.maxBytes, limits.maxChunks] });
   return { mimeType, bytes: hexToBytes(data) };
 }
+/** {@link readNativeFile} for a path; a selected directory reads its `index.html`. */
 export async function readNativePath(client: PublicClient, addresses: ContractAddresses, root: AbxfsCid, path: string, limits: NativeReadLimits) {
-  const [mimeType, data] = await client.readContract({ address: requireCapability(addresses, "contentReader"), abi: contentReaderAbi, functionName: "readPath", args: [root, path, limits.maxBytes, limits.maxChunks] });
+  const [mimeType, data] = await client.readContract({ address: nativeContentReader(addresses), abi: contentReaderAbi, functionName: "readPath", args: [root, path, limits.maxBytes, limits.maxChunks] });
   return { mimeType, bytes: hexToBytes(data) };
 }
 /** maxBytes includes entire decoded boundary chunks, not only returned bytes. */
 export async function readNativeFileRange(client: PublicClient, addresses: ContractAddresses, cid: AbxfsCid, start: bigint, length: bigint, limits: NativeReadLimits) {
-  const [mimeType, data] = await client.readContract({ address: requireCapability(addresses, "contentReader"), abi: contentReaderAbi, functionName: "readFileRange", args: [cid, start, length, limits.maxBytes, limits.maxChunks] });
+  const [mimeType, data] = await client.readContract({ address: nativeContentReader(addresses), abi: contentReaderAbi, functionName: "readFileRange", args: [cid, start, length, limits.maxBytes, limits.maxChunks] });
   return { mimeType, bytes: hexToBytes(data) };
 }
 /** A file's stored data as `FileDataReader` returns it: labelled with its codec and `outputHash`, never decoded. */

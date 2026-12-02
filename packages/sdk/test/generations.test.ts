@@ -96,9 +96,11 @@ describe("addressesForOrg", () => {
   });
 
   it("retains the native readers only for generations using their immutable store pair", async () => {
-    const native: ContractAddresses = { ...addresses, contentReader: a(700), fileDataReader: a(703) };
+    const native: ContractAddresses = { ...addresses, contentReader: a(700), contentReaderV2: a(704), fileDataReader: a(703) };
     expect((await addressesForOrg(c, native, ORG_NEW))?.contentReader).toBe(a(700));
     expect((await addressesForOrg(c, native, ORG_OLD))?.contentReader).toBe(a(700));
+    expect((await addressesForOrg(c, native, ORG_NEW))?.contentReaderV2).toBe(a(704));
+    expect((await addressesForOrg(c, native, ORG_OLD))?.contentReaderV2).toBe(a(704));
     expect((await addressesForOrg(c, native, ORG_NEW))?.fileDataReader).toBe(a(703));
     expect((await addressesForOrg(c, native, ORG_OLD))?.fileDataReader).toBe(a(703));
     const samePair: ContractAddresses = {
@@ -106,6 +108,7 @@ describe("addressesForOrg", () => {
       previousGenerations: [{ orgFactory: F1, projectHook: H1, fileStore: addresses.fileStore, directoryStore: addresses.directoryStore }],
     };
     expect((await addressesForOrg(c, samePair, ORG_OLD))?.contentReader).toBe(a(700));
+    expect((await addressesForOrg(c, samePair, ORG_OLD))?.contentReaderV2).toBe(a(704));
     expect((await addressesForOrg(c, samePair, ORG_OLD))?.fileDataReader).toBe(a(703));
     const differentPair: ContractAddresses = {
       ...native,
@@ -114,6 +117,7 @@ describe("addressesForOrg", () => {
     const old = await addressesForOrg(c, differentPair, ORG_OLD);
     expect(old).toMatchObject({ fileStore: a(701), directoryStore: a(702) });
     expect(old?.contentReader).toBeUndefined();
+    expect(old?.contentReaderV2).toBeUndefined();
     expect(old?.fileDataReader).toBeUndefined();
     await expect(readNativeFile(c, old!, asAbxfsCid(`0x${"00".repeat(32)}`), { maxBytes: 1n, maxChunks: 1n }))
       .rejects.toBeInstanceOf(PresentationCapabilityError);

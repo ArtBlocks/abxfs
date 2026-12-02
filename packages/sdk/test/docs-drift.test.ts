@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { toFunctionSignature, type AbiFunction } from "viem";
 
 import { storageBackendAbi } from "../src/abi.js";
-import { fileDataReaderAbi } from "../src/abi-reader.js";
+import { contentReaderAbi, fileDataReaderAbi } from "../src/abi-reader.js";
 import { CHUNK_LEAF_MAX_HASHES } from "../src/node-gas.js";
 
 const ROOT = resolve(__dirname, "../../..");
@@ -69,6 +69,21 @@ describe("docs agree with the code", () => {
     // The documented surface is every read; the four getters of its immutable wiring are left out.
     const wiring = new Set(["directoryStore()", "fileStore()", "chunkStore()", "sstore2Backend()"]);
     const reads = (fileDataReaderAbi as readonly { type: string }[])
+      .filter((x): x is AbiFunction => x.type === "function")
+      .map((f) => toFunctionSignature(f))
+      .filter((sig) => !wiring.has(sig))
+      .sort();
+    expect(docs).toEqual(reads);
+  });
+
+  it("the content readers' interface on the contract-reads page is their read surface", () => {
+    const docs = documentedSignatures(
+      read("site/content/docs/reference/contract-reads.mdx"),
+      /interface IContentReader \{([\s\S]*?)\n\}/,
+    );
+    // ContentReader and ContentReaderV2 share one ABI (abi-drift.test.ts); the two store getters are left out.
+    const wiring = new Set(["directoryStore()", "fileStore()"]);
+    const reads = (contentReaderAbi as readonly { type: string }[])
       .filter((x): x is AbiFunction => x.type === "function")
       .map((f) => toFunctionSignature(f))
       .filter((sig) => !wiring.has(sig))
