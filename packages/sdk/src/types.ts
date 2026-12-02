@@ -99,14 +99,14 @@ export interface ContractAddresses {
   ipfsCidResolver?: Address;
   /**
    * `ContentReader`: the native bounded on-chain content reader, independent of org generations. The current
-   * generation's `ProjectPresentation` reads through it. Deprecated for reads: given the gas `ContentReader` needs,
-   * `contentReaderV2` answers every call the same for a fraction of it, and the native read helpers use it whenever the
+   * generation's `ProjectPresentation` reads through it. Deprecated for reads: for content in ABX FS's own backends,
+   * `contentReaderV2` answers every call the same, usually for a fraction of the gas, and the native read helpers use it whenever the
    * book names it.
    */
   contentReader?: Address;
   /**
-   * `ContentReaderV2`: `ContentReader`'s interface and, given the gas `ContentReader` needs, its results and reverts, for
-   * a fraction of that gas (with less, either may fail and the revert data can differ). Bound, like it, to
+   * `ContentReaderV2`: `ContentReader`'s interface and, for content in ABX FS's own backends, its results and reverts,
+   * usually for a fraction of the gas (under a gas cap, either may fail and the revert data can differ). Bound, like it, to
    * the book's store pair and independent of org generations. `readNativeFile`, `readNativePath` and
    * `readNativeFileRange` read through it when present, else through `contentReader`. Absent until a deployment has
    * been verified on the chain; a config may name a candidate before then.

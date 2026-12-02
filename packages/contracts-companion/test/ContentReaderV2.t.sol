@@ -204,6 +204,40 @@ contract UnreadableSstore2Backend is IStorageBackend {
     }
 }
 
+/// @dev A readable backend that answers honestly while ChunkStore records a chunk, then refuses whenever it is given more
+///      than `ceiling` gas: a backend whose answer depends on the gas it is given.
+contract GasDependentBackend is IStorageBackend {
+    mapping(bytes32 => bytes) internal held;
+    uint256 public ceiling;
+
+    function setCeiling(uint256 c) external {
+        ceiling = c;
+    }
+
+    function store(bytes calldata input, address) external returns (bytes32 pointer) {
+        pointer = keccak256(input);
+        held[pointer] = input;
+    }
+
+    function readable() external pure returns (bool) {
+        return true;
+    }
+
+    function retrieve(bytes32 pointer) external view returns (bytes memory) {
+        uint256 c = ceiling;
+        if (c != 0 && gasleft() > c) revert();
+        return held[pointer];
+    }
+
+    function retrieval() external pure returns (bytes32, string memory) {
+        return ("evm", "");
+    }
+
+    function maxInputSize() external pure returns (uint256) {
+        return type(uint256).max;
+    }
+}
+
 /// @dev An org whose configure hook answers with too little return data.
 contract ShortHook {
     function latestVersion(address, uint256) external pure returns (uint256) {
@@ -1325,9 +1359,11 @@ contract ContentReaderV2Test is BaseCompanionTest {
         );
     }
 
-    /// For contrast: records that agree with the chunks, copied directly under the same kind of store, are served.
+    /// For contrast: records that agree with the chunks, copied directly under the same kind of store, are served, and
+    /// ContentReaderV2 never asks the store to read them.
     function test_consistentRecordsAreCopiedDirectlyAndServed() public {
-        (, ContentReader h1, ContentReaderV2 h2) = directStores(600, 2, 2, chunk300());
+        (HostileReaderStores s, ContentReader h1, ContentReaderV2 h2) = directStores(600, 2, 2, chunk300());
+        vm.expectCall(address(s), abi.encodeWithSelector(HostileReaderStores.read.selector), 0);
         sameReturn(h1, h2, fileCall(0, 600, 2), abi.encode("text/plain", bytes.concat(chunk300(), chunk300())));
     }
 
@@ -1344,6 +1380,60 @@ contract ContentReaderV2Test is BaseCompanionTest {
         bothRevert(
             fileCall(cid, MAX, 1), abi.encodeWithSelector(IChunkStore.RetrieveFailed.selector, ids[0], address(other))
         );
+    }
+
+    /// A long path's calldata to `DirectoryStore.resolvePath` stays in memory past the free pointer, where ContentReaderV2
+    /// later builds its answer. The MIME type's and the data's padding must still be zero, so both readers return the same
+    /// canonical bytes.
+    function test_aLongPathLeavesNothingInThePadding() public {
+        bytes32 d = one(name255("a"), writeFile("hello", "text/plain"), false);
+        d = one(name255("b"), d, true);
+        d = one(name255("c"), d, true);
+        d = one(name255("d"), d, true);
+        string memory path = string.concat(name255("d"), "/", name255("c"), "/", name255("b"), "/", name255("a"));
+        bothReturn(pathCall(d, path, MAX, MAX), abi.encode("text/plain", bytes("hello")));
+    }
+
+    function name255(bytes1 c) internal pure returns (string memory) {
+        bytes memory b = new bytes(255);
+        for (uint256 i; i < 255; i++) {
+            b[i] = c;
+        }
+        return string(b);
+    }
+
+    /// The readers agree for backends whose answer does not depend on the gas they are given. Anyone may write chunks
+    /// through any backend; this one refuses whenever it has more than a ceiling. ContentReaderV2 nests one call fewer,
+    /// so at a gas limit where ContentReader returns the file, the backend gets more gas under ContentReaderV2 and
+    /// refuses. Each answer is still sound: ContentReader's bytes hash to the record, and ContentReaderV2's revert is
+    /// ChunkStore's own.
+    function test_aGasDependentBackendMayAnswerOneReaderOnly() public {
+        GasDependentBackend backend = new GasDependentBackend();
+        bytes memory content = deterministicBytes(1_000, "gas-dependent");
+        bytes32[] memory ids = new bytes32[](1);
+        ids[0] = chunkStore.write(address(backend), content, keccak256(content), uint48(content.length));
+        uint256[] memory sizes = new uint256[](1);
+        sizes[0] = content.length;
+        bytes memory data = fileCall(createFileFromChunks(ids, sizes, "text/plain"), MAX, MAX);
+        uint256 gas = 10_000_000;
+
+        // The lowest ceiling at which ContentReader still returns the file with `gas`.
+        uint256 lo;
+        uint256 hi = gas;
+        while (lo + 1 < hi) {
+            uint256 mid = (lo + hi) / 2;
+            backend.setCeiling(mid);
+            (bool ok,) = address(v1).staticcall{gas: gas}(data);
+            if (ok) hi = mid;
+            else lo = mid;
+        }
+        backend.setCeiling(hi);
+        (bool ok1, bytes memory r1) = address(v1).staticcall{gas: gas}(data);
+        (bool ok2, bytes memory r2) = address(v2).staticcall{gas: gas}(data);
+        assertTrue(ok1, "ContentReader returns the file");
+        assertEq(r1, abi.encode("text/plain", content));
+        assertFalse(ok2, "ContentReaderV2 is refused");
+        assertEq(r2, abi.encodeWithSelector(IChunkStore.RetrieveFailed.selector, ids[0], address(backend)));
     }
 
     function readChunkError(bytes32 cid, uint256 index) internal view returns (bytes memory e) {

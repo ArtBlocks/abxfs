@@ -19,10 +19,11 @@ differ in what they return.
 | Deployed | not yet; `ContentReader`, the same interface, is on every network | on every network ([Deployments](/docs/reference/deployments)) |
 
 `ContentReaderV2` replaces `ContentReader`, which is deprecated but stays deployed
-and keeps working. The two have the same interface, and given the gas `ContentReader`
-needs for a call, they return the same bytes or revert with the same data;
-`ContentReaderV2` needs a fraction of that gas. With less gas, either may fail, and
-their revert data can differ ([ContentReaderV2](#contentreaderv2)).
+and keeps working. The two have the same interface, and for content in ABX FS's own
+backends they return the same bytes or revert with the same data, each given the gas
+it needs; `ContentReaderV2` usually needs a fraction of `ContentReader`'s. Under a gas
+cap, or over a backend that answers by the gas or call state it sees, they can differ
+([ContentReaderV2](#contentreaderv2)).
 
 Content and data are the protocol's words ([SDK](/docs/reference/sdk#content-data-stored-bytes)):
 without a codec the data is the content; with one, the content is
@@ -265,19 +266,33 @@ read; a range counts every chunk it touches in full; a codec is refused first; a
 directory reads its `index.html`; a zero-length range at the end of the file is
 valid; a store's or a backend's failure, or a project hook's, reverts with its own
 data. A test suite sends the same calls to both readers, by the case and fuzzed,
-over raw, FastLZ and mixed files, tampered and misbehaving backends and inconsistent
-stores, and compares the returned or reverted bytes; a fork test compares
+over raw, FastLZ and mixed files, tampered, misbehaving and hostile backends and
+inconsistent stores, and compares the returned or reverted bytes; a fork test compares
 `ContentReaderV2` with the deployed `ContentReader` on the 13
 [Art Blocks libraries](/docs/examples/ab500-libraries).
 
-Only gas differs, and so what a gas cap does. The guarantee is the same results and
-revert data given the gas `ContentReader` needs. A call that runs out of gas in
-`ContentReader` may complete in `ContentReaderV2`. Below the gas `ContentReader`
-needs, either may fail, and their revert data can differ: `ChunkStore` keeps a
-sixty-fourth of its gas to report a backend it starved as `RetrieveFailed`, so
-`ContentReader` can fail with that error where `ContentReaderV2` runs out of gas in
-its own frame, with no data. A backend whose answer depends on the gas it is given
-is also given a different amount.
+The guarantee is the same results and revert data, each reader given the gas it
+needs, for chunks in ABX FS's own backends (the raw SSTORE2 and FastLZ backends) or
+in any backend whose answer depends only on the chunk it is asked for. Its limits:
+
+- **Gas.** `ContentReaderV2` usually needs a fraction of `ContentReader`'s gas, so a
+  call that runs out of gas in `ContentReader` may complete in `ContentReaderV2`. In
+  a small file whose chunks are tiny and not raw, it can need slightly more (at most
+  about 1,500 gas in testing): it looks up each chunk's record to decide whether to
+  copy the chunk directly.
+- **Gas caps.** Below the gas a reader needs, either may fail, and their revert data
+  can differ: `ChunkStore` keeps a sixty-fourth of its gas to report a backend it
+  starved as `RetrieveFailed`, so `ContentReader` can fail with that error where
+  `ContentReaderV2` runs out of gas in its own frame, with no data.
+- **Other backends.** Anyone can write chunks through any backend, and a backend can
+  answer according to the gas it is given or the accounts the transaction has
+  already touched. The readers differ in both: `ContentReaderV2` nests one call fewer
+  and never calls the raw backend. So such a backend can answer them differently, and
+  only a file that names it is affected.
+
+Whatever a backend does, neither reader returns bytes a file's records do not commit
+to: every chunk is checked against its record's `dataHash`, and a read changes no
+state.
 
 ### Gas
 
@@ -298,9 +313,9 @@ chunks:
 the saving, which grows with each account `ContentReader` touches and
 `ContentReaderV2` does not; the mainnet fork figures are fully cold. FastLZ chunks
 still inflate in their backend, which dominates; the saving there is the copies
-around it. No read costs more in `ContentReaderV2`, the smallest files,
-ranges, paths and `resolve` included
-(`packages/contracts-companion/test/ContentReaderV2Gas.t.sol`).
+around it. The smallest files, ranges, paths and `resolve` cost no more in
+`ContentReaderV2` (`packages/contracts-companion/test/ContentReaderV2Gas.t.sol`); a
+small file of tiny chunks that are not raw can cost it slightly more (above).
 
 ### Deployment
 
@@ -331,5 +346,5 @@ Two kinds of contract bind their reader when they are deployed:
 
 `ContentReader` stays deployed on every network and keeps working; the current
 presentation generation reads through it. Use `ContentReaderV2` for new contracts
-and clients: it takes the same calls and, given the gas `ContentReader` needs,
-returns the same results, for a fraction of that gas.
+and clients: it takes the same calls and, for content in ABX FS's own backends,
+returns the same results, usually for a fraction of the gas.

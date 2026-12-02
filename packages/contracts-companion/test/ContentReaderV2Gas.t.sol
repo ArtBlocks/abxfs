@@ -120,9 +120,10 @@ contract ContentReaderV2GasTest is BaseCompanionTest {
         assertLt(g2 * 10, g1 * 8, "at least 20% cheaper");
     }
 
-    /// No read costs more: the smallest files, single chunks of each kind, the most chunks, ranges, paths and
-    /// resolution, warm and cold.
-    function test_gasIsNeverWorse() public {
+    /// None of these reads costs more: the smallest files, single chunks of each kind, the most chunks, ranges, paths
+    /// and resolution, warm and cold. Not every read is cheaper: a small file of tiny chunks that are not raw can cost
+    /// slightly more (`ContentReaderV2Hostile.t.sol`, `test_aSmallFastLzFileMayCostV2SlightlyMore`).
+    function test_theseReadsAreNeverWorse() public {
         bytes32 one = writeFile("x", "text/plain");
         bytes memory content = deterministicBytes(700 * 16, "gas tiny");
         uint256[] memory sizes = new uint256[](700);

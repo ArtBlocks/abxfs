@@ -253,9 +253,9 @@ See [Project presentation and native reads](/docs/reference/presentation) for So
 
 `ContractAddresses.contentReaderV2`, or else `contentReader`, enables
 `readNativeFile`, `readNativePath`, and `readNativeFileRange`. The two readers take
-the same calls and, given the gas `ContentReader` needs, give the same results; the
+the same calls and, for content in ABX FS's own backends, give the same results; the
 helpers prefer `ContentReaderV2`,
-which costs a fraction of the gas, and `nativeContentReader(addresses)` names the one
+which usually costs a fraction of the gas, and `nativeContentReader(addresses)` names the one
 they call. No chain's address book lists `contentReaderV2` until a deployment there
 is verified; a config may name a candidate. With neither, these calls raise
 `PresentationCapabilityError` naming `contentReader`. Choose caller budgets explicitly, for example

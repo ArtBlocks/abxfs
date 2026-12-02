@@ -88,8 +88,8 @@ function requireCapability(addresses: ContractAddresses, capability: NativeCapab
 }
 /**
  * The native content reader the read helpers call: `contentReaderV2` when the book names one, else `contentReader`.
- * Both have the same interface and, given the gas `ContentReader` needs, answer every call the same; `ContentReaderV2`
- * needs a fraction of that gas. Throws
+ * Both have the same interface and, for content in ABX FS's own backends, answer every call the same; `ContentReaderV2`
+ * usually needs a fraction of the gas. Throws
  * {@link PresentationCapabilityError} for `contentReader` when the book names neither.
  */
 export function nativeContentReader(addresses: ContractAddresses): Address {
