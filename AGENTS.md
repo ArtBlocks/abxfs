@@ -360,6 +360,15 @@ promotion. It is not supported history and must not be indexed or watched; direc
 retirement without automatic minting, migration or retry. The original `0xC5aBF9fBd94659cdfc173AF30c6052700Fa62798`
 factory remains supported on its original six chains. Candidate overrides must remain usable before promotion.
 
+**Changes that only a new factory can ship go in `docs/factory-generations.md`.** `OrgFactory` locks and renounces
+every org it creates, so the org keeps what the factory froze: its constructor arguments (the ABX series factory, the
+token metadata renderer, the seed source, the stores, `OrgMeta`, the presentation), the hook, enumeration, minter,
+card, traits and links bound to it, and the reader `ProjectPresentation` was built over. A pull request that changes
+any of these, or adds a replacement for one, also adds an entry under "Unreleased" in that file (the frozen component,
+what changes and why) and links itself on the next generation's tracking issue. Say in the pull request that existing
+orgs will not get the change. A change that needs no new factory (a companion nothing frozen calls, an off-chain read)
+goes under "Outside generations".
+
 **Token-owner delegation is disabled in every org** (`disableTokenOwnerDelegation`, an ABX init flag): a
 delegate.xyz delegate would otherwise act as the token owner and could rewrite a project's CID. `ownerOf` is
 the whole authorization model, and tags and params agree on it.
