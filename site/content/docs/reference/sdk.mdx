@@ -256,8 +256,8 @@ See [Project presentation and native reads](/docs/reference/presentation) for So
 the same calls and, for content in ABX FS's own backends, give the same results; the
 helpers prefer `ContentReaderV2`,
 which usually costs a fraction of the gas, and `nativeContentReader(addresses)` names the one
-they call. No chain's address book lists `contentReaderV2` until a deployment there
-is verified; a config may name a candidate. With neither, these calls raise
+they call. Every canonical chain's address book lists `contentReaderV2`. With
+neither address, these calls raise
 `PresentationCapabilityError` naming `contentReader`. Choose caller budgets explicitly, for example
 `{ maxBytes: 8192n, maxChunks: 32n }`; these are caller limits, not protocol constants. Native
 calls decode raw and FastLZ storage on chain and reject file-level codecs such as

@@ -130,9 +130,9 @@ ABX FS's own backends, answers every call with the same bytes or the same revert
 (under a gas cap, either may fail and the revert data can differ). It copies raw SSTORE2 chunks straight into its return value
 instead of reading each chunk through `FileStore.readChunk`. Like `FileDataReader`, nothing stores its address
 and no factory or generation depends on it, so it can be deployed to a chain at any time after the content layer.
-`ContentReader` stays: the presentation generation's `ProjectPresentation` reads through it, immutably. It is not
-deployed anywhere yet: deploying it, like anything on a production network, needs the maintainers' explicit go-ahead.
-Testnets first, as always.
+`ContentReader` stays: the presentation generation's `ProjectPresentation` reads through it, immutably. It is deployed
+and verified on all eight canonical networks and listed in the address book; a new network follows the steps below,
+with the maintainers' explicit go-ahead for production and testnets first, as always.
 
 1. In `packages/contracts-companion`, run the suite, then dry-run `script/DeployReaderV2.s.sol` (no `--broadcast`)
    and compare its prediction with `pinned()`. `FILE_STORE`, `DIRECTORY_STORE` and `SSTORE2_BACKEND` select the
