@@ -113,21 +113,25 @@ raw roots, no other project. Point your domain at it. The filters (`--deny`) sti
 abxfs-gateway --content-domain content.example --ens ethereum    # or ABXFS_ENS_CHAIN=ethereum
 ```
 
-With `--ens`, `https://<label>.content.example/` also serves the project `<label>.eth` points at with its `io.abx.fs`
-text record ([ENS short links](/docs/using-abxfs/short-links)), always its latest version. The ENS network must be
+With `--ens`, `https://<label>.content.example/` also redirects to the project `<label>.eth` points at with its
+`io.abx.fs` text record ([ENS short links](/docs/using-abxfs/short-links)), at its latest version on its own host. The
+redirect is a `307` that keeps the path and query, and a shared cache may hold it for 30 seconds (`s-maxage=30`, and
+`max-age=0` for browsers), so a repointed or cleared record reaches visitors within about a minute. The gateway never
+serves the project on the short link's host: the name's owner can repoint it, and the next project would find the last
+one's browser storage there. The ENS network must be
 among the chains served (`--chains`, or every network by default), and its RPC should be one you trust, like the
 others. It is off by default because it changes what a made-up label costs: a project or root host that does not
 parse is a `404` with no read, while any other label is an ENS read (remembered for 30 seconds, found or not, and a
 miss is a `404` with `s-maxage=30`). Records are read through the ENS Universal Resolver with CCIP-Read off, so an
-offchain resolver is never fetched from. A short link refuses service-worker scripts (`403` for a request with
-`Service-Worker: script`), because the name's owner can repoint the host.
+offchain resolver is never fetched from.
 
 A short link is the one host that names no chain: the ENS network is yours to choose, and the record names the
 project's chain. Its filter subjects are the name (`ens:<chain>:<label>.eth`) together with the project and org the
-record points at, all in the first filter call, so `--allow-orgs` and project allowlists hold through a short link and
-a refused project is refused through every name. An `ens:` subject in an **allow** list admits whatever the name
-points at, now and later. A filter that runs ahead of the gateway, in middleware, sees only the host, so for a short
-link only the `ens:` subject.
+record points at, all in one filter call before the redirect, so no name sends visitors to a project `--allow-orgs` or
+a project allowlist leaves out, and the project's own host is filtered as always. An `ens:` subject in an **allow**
+list admits only the redirect: the project's own host is filtered without the name, so the project must be allowed
+too. A filter that runs ahead of the gateway, in
+middleware, sees only the host, so for a short link only the `ens:` subject.
 
 ## Filtering
 

@@ -46,9 +46,10 @@ export interface ContentProject {
 
 export type ParsedContentLabel =
   | { kind: "project"; chainId: number; org: Address; tokenId: bigint; version?: number }
-  | { kind: "root"; chainId: number; rootCid: AbxfsCid }
-  /** An ENS short link: `name` is `<label>.eth`. Only when parsing with `{ ens: true }`. */
-  | { kind: "ens"; name: string };
+  | { kind: "root"; chainId: number; rootCid: AbxfsCid };
+
+/** An ENS short link: `name` is `<label>.eth`. Only when parsing with `{ ens: true }`. */
+export type ParsedEnsLabel = { kind: "ens"; name: string };
 
 export interface ContentHostOptions {
   /** Also parse ENS short links (`<label>.<content domain>` for `<label>.eth`). Off unless asked for. */
@@ -168,7 +169,9 @@ export function rootContentLabel(chainId: number, rootCid: AbxfsCid): string {
  * Parse one DNS label. `null` for anything that is not the canonical spelling of a project or root, or (with
  * `{ ens: true }`) of an ENS short link.
  */
-export function parseContentLabel(label: string, options: ContentHostOptions = {}): ParsedContentLabel | null {
+export function parseContentLabel(label: string, options?: ContentHostOptions & { ens?: false }): ParsedContentLabel | null;
+export function parseContentLabel(label: string, options: ContentHostOptions): ParsedContentLabel | ParsedEnsLabel | null;
+export function parseContentLabel(label: string, options: ContentHostOptions = {}): ParsedContentLabel | ParsedEnsLabel | null {
   if (label.length > MAX_LABEL) return null;
   const parsed = parseAddressLabel(label);
   if (parsed || !options.ens) return parsed;
@@ -216,8 +219,18 @@ function parseAddressLabel(label: string): ParsedContentLabel | null {
 export function parseContentHost(
   host: string | null | undefined,
   baseHost: string,
+  options?: ContentHostOptions & { ens?: false },
+): ParsedContentLabel | null;
+export function parseContentHost(
+  host: string | null | undefined,
+  baseHost: string,
+  options: ContentHostOptions,
+): ParsedContentLabel | ParsedEnsLabel | null;
+export function parseContentHost(
+  host: string | null | undefined,
+  baseHost: string,
   options: ContentHostOptions = {},
-): ParsedContentLabel | null {
+): ParsedContentLabel | ParsedEnsLabel | null {
   if (!host) return null;
   const h = host.toLowerCase();
   const base = baseHost.toLowerCase();

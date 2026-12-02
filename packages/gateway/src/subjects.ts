@@ -11,10 +11,10 @@
  *   root:<0x…32 bytes>                   one specific root CID, whoever points at it
  *   ens:<chainId>:<label>.eth            an ENS short link (`<label>.<content domain>`), wherever it points
  *
- * An ENS short link implicates its `ens:` subject AND the project its record points at (with that project's org):
- * the handler reads the record before the first filter call, so an org or project allowlist keeps working through a
- * short link, and a blocked project is blocked whatever name points at it. A filter running ahead of the gateway (in
- * middleware) sees only the `ens:` subject for such a host; the handler sees all three.
+ * An ENS short link only redirects, and implicates its `ens:` subject AND the project its record points at (with
+ * that project's org): the handler reads the record before the filter call, so a name is not redirected to a project
+ * an allowlist leaves out or a denylist blocks. The project's own host is filtered as always. A filter running ahead
+ * of the gateway (in middleware) sees only the `ens:` subject for such a host; the handler sees all three.
  *
  * Token ids repeat across orgs, so a project is only named by all three of chain, org and id.
  * Addresses are lowercased wherever a subject is built, because an uppercase or checksummed address
@@ -27,8 +27,8 @@
  * roots an org's projects ever published is unbounded, a root is shared content that another
  * project may also publish, and a root URL carries no org at all. Blocking the content is
  * done per project or per root. Org and project names are never subjects — the address is the identity, and a name
- * is self-declared and copyable. An ENS name is a subject because it is an address of its own: a host that serves
- * whatever its record says.
+ * is self-declared and copyable. An ENS name is a subject because it is an address of its own: a host that sends
+ * visitors wherever its record says.
  */
 import {
   parseChainId,

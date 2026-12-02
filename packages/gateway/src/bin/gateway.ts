@@ -131,10 +131,10 @@ if (values.help) {
                 project shares ONE origin, so any project's script can read and impersonate every other.
 
   --ens <network>
-                with --content-domain: also serve ENS short links. https://<name>.<host>/ is the project
-                whose io.abx.fs text record <name>.eth holds on this ENS network (ethereum, or sepolia),
-                always its latest version. The network must be among --chains. Off by default: every
-                unknown label then costs an ENS read.
+                with --content-domain: also answer ENS short links. https://<name>.<host>/ redirects to
+                the project whose io.abx.fs text record <name>.eth holds on this ENS network (ethereum,
+                or sepolia), at its latest version. The network must be among --chains. Off by default:
+                every unknown label then costs an ENS read.
 
   --chains <network>,…
                 the networks to serve (names, or chain ids). Default: every network with a deployment.

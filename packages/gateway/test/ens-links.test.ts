@@ -1,10 +1,10 @@
 /**
- * ENS short links: `<label>.<content domain>` serves the project `<label>.eth`'s `io.abx.fs` record points at.
+ * ENS short links: `<label>.<content domain>` redirects to the project `<label>.eth`'s `io.abx.fs` record points at.
  *
  * The chain is faked at the SDK boundary (as in `host-mode.test.ts`): the record read is a function of the name, so
  * these are about what the handler does with a record, the filter and the request, not about ENS itself.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   records: new Map<string, string>(),
@@ -65,6 +65,7 @@ const storeClient = () =>
 const base: GatewayChain = { id: 84532, contracts, client: storeClient() };
 const ens: GatewayChain = { id: 1, contracts, client: storeClient() };
 const record = (id: number | string = 7, org = ORG, chain = 84532) => `eip155:${chain}/erc721:${org}/${id}`;
+const projectHost = (id: number | string = 7) => `84532-${ORG.slice(2)}-${id}.${BASE}`;
 
 function gateway(extra: Partial<Parameters<typeof createGateway>[0]> = {}) {
   const errors: string[] = [];
@@ -82,21 +83,46 @@ beforeEach(() => {
   __resetResolveCaches();
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("ENS short links", () => {
-  it("serves the project the name's record points at, following its latest version", async () => {
+  it("redirects to the project's own host (its latest version), and serves nothing on the alias", async () => {
     state.records.set("heylinds.eth", record(7));
     const { get, errors } = gateway();
     const res = await get(`heylinds.${BASE}`);
     expect(errors).toEqual([]);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("from-chain");
-    expect(state.projectReads).toEqual(["7"]);
-    expect(res.headers.get("cache-control")).not.toMatch(/immutable/);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(`//${projectHost(7)}/`);
+    expect(await res.text()).toBe("");
+    expect(state.projectReads).toEqual([]);
+  });
+
+  it("keeps the path and the query", async () => {
+    state.records.set("heylinds.eth", record(7));
+    const res = await gateway().get(`heylinds.${BASE}`, "/a/b.html?x=1&y=%2F");
+    expect(res.headers.get("location")).toBe(`//${projectHost(7)}/a/b.html?x=1&y=%2F`);
+  });
+
+  it("lets a shared cache hold the redirect for 30 s and a browser not at all, so a repoint shows within a minute", async () => {
+    vi.useFakeTimers();
+    state.records.set("heylinds.eth", record(7));
+    const { get } = gateway();
+    const first = await get(`heylinds.${BASE}`);
+    expect(first.headers.get("cache-control")).toBe("public, max-age=0, s-maxage=30");
+    state.records.set("heylinds.eth", record(8));
+    expect((await get(`heylinds.${BASE}`)).headers.get("location")).toBe(`//${projectHost(7)}/`);
+    vi.advanceTimersByTime(30_001);
+    expect((await get(`heylinds.${BASE}`)).headers.get("location")).toBe(`//${projectHost(8)}/`);
+    state.records.delete("heylinds.eth");
+    vi.advanceTimersByTime(30_001);
+    expect((await get(`heylinds.${BASE}`)).status).toBe(404);
   });
 
   it("reads the record with the name lowercased, as the host is", async () => {
     state.records.set("heylinds.eth", record(7));
-    expect((await gateway().get(`HeyLinds.${BASE}`)).status).toBe(200);
+    expect((await gateway().get(`HeyLinds.${BASE}`)).status).toBe(307);
   });
 
   it("accepts a checksummed org in the record, and judges it as the lowercase org", async () => {
@@ -140,11 +166,9 @@ describe("ENS short links", () => {
     expect((await gateway().get(`heylinds.${BASE}`)).status).toBe(404);
   });
 
-  it("refuses a service-worker script before reading anything", async () => {
-    state.records.set("heylinds.eth", record(7));
-    const res = await gateway().get(`heylinds.${BASE}`, "/sw.js", { "service-worker": "script" });
-    expect(res.status).toBe(403);
-    expect(state.recordReads).toBe(0);
+  it("404s a token id no project host can spell", async () => {
+    state.records.set("heylinds.eth", record("12345678901"));
+    expect((await gateway().get(`heylinds.${BASE}`)).status).toBe(404);
   });
 
   it("does not parse names at all unless ENS is enabled", async () => {
@@ -174,10 +198,10 @@ describe("ENS short links and the filter", () => {
     const seen: string[][] = [];
     const filter: Filter = ({ subjects }) => (seen.push(subjects), { allow: true });
     await gateway({ filter }).get(`heylinds.${BASE}`);
-    expect(seen[0]).toEqual([ensSubject(1, "heylinds.eth"), `project:84532:${ORG}:7`, `org:84532:${ORG}`]);
+    expect(seen).toEqual([[ensSubject(1, "heylinds.eth"), `project:84532:${ORG}:7`, `org:84532:${ORG}`]]);
   });
 
-  it("blocks a denied name, and a denied project through any name that points at it", async () => {
+  it("does not redirect a denied name, nor any name to a denied project", async () => {
     state.records.set("heylinds.eth", record(7));
     state.records.set("other.eth", record(7));
     expect((await gateway({ filter: denylistFilter(["ens:1:heylinds.eth"]) }).get(`heylinds.${BASE}`)).status).toBe(451);
@@ -185,11 +209,11 @@ describe("ENS short links and the filter", () => {
     expect((await gateway({ filter: project }).get(`other.${BASE}`)).status).toBe(451);
   });
 
-  it("keeps org and project allowlists working through a short link", async () => {
+  it("redirects only to what an org or project allowlist admits", async () => {
     state.records.set("heylinds.eth", record(7));
-    expect((await gateway({ filter: orgAllowlistFilter([ORG]) }).get(`heylinds.${BASE}`)).status).toBe(200);
+    expect((await gateway({ filter: orgAllowlistFilter([ORG]) }).get(`heylinds.${BASE}`)).status).toBe(307);
     expect((await gateway({ filter: orgAllowlistFilter(["0x00000000000000000000000000000000000000b9"]) }).get(`heylinds.${BASE}`)).status).toBe(451);
-    expect((await gateway({ filter: allowlistFilter([`project:84532:${ORG}:7`]) }).get(`heylinds.${BASE}`)).status).toBe(200);
+    expect((await gateway({ filter: allowlistFilter([`project:84532:${ORG}:7`]) }).get(`heylinds.${BASE}`)).status).toBe(307);
   });
 
   it("validates ens: subjects as strictly as the hosts they come from", () => {

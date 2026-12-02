@@ -4,7 +4,8 @@
  * A policy here is a list of **subjects** — `project:<chain>:<org>:<id>`, `org:<chain>:<org>`,
  * `root:<cid>`, `ens:<chain>:<label>.eth` — one per line. Those are the only things a URL can name, so they are the
  * only things a gateway can refuse. An ENS short link names its `ens:` subject and the project its record points at;
- * listing an `ens:` subject in an ALLOW list admits whatever that name points at, now and after its owner changes it.
+ * listing an `ens:` subject in an ALLOW list admits only the redirect, since the project's own host is filtered without
+ * the name and must be allowed on its own.
  *
  * Nothing here is protocol state, and nothing may become so: a gateway has opinions and the protocol
  * does not. Run yours with an empty list, a long one, or none.

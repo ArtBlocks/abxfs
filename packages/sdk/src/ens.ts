@@ -4,30 +4,16 @@
  *     key    io.abx.fs
  *     value  eip155:<chain id>/erc721:<org>/<token id>         a CAIP-19 asset id
  *
- * A gateway with ENS enabled serves `https://<label>.<content domain>/` as the project `<label>.eth` names, always its
+ * A gateway with ENS enabled redirects `https://<label>.<content domain>/` to the project `<label>.eth` names, at its
  * latest version (a record cannot pin one). The record is the whole link: whoever can set the name's records decides
- * where it points, and nothing on the ABX FS side records, approves or indexes it.
+ * where it points, and nothing on the ABX FS side records, approves or indexes it. ABX FS does not write records:
+ * the name's owner sets this one in the ENS app or any tool that writes ENS records.
  *
  * Reads go through the ENS Universal Resolver with CCIP-Read OFF, so a name resolves only from chain state: an offchain
  * resolver would otherwise make every request fetch from a URL the name's owner chooses. The name's chain is the ENS
  * deployment's (Ethereum or its testnet); the project's chain is whatever the record says.
  */
-import {
-  createPublicClient,
-  custom,
-  isAddress,
-  parseAbi,
-  toHex,
-  zeroAddress,
-  type Account,
-  type Address,
-  type Hash,
-  type PublicClient,
-  type WalletClient,
-} from "viem";
-import { namehash, packetToBytes } from "viem/ens";
-
-import { assertWalletChain } from "./wallet-chain.js";
+import { createPublicClient, custom, isAddress, type Address, type PublicClient } from "viem";
 
 /** The text record a name's link lives in (reverse-DNS, as ENSIP-5 asks of service-specific keys). */
 export const ENS_PROJECT_RECORD_KEY = "io.abx.fs";
@@ -104,116 +90,4 @@ export async function readEnsProject(
 ): Promise<{ record: string | null; target: EnsProjectTarget | null }> {
   const record = await readEnsProjectRecord(client, name);
   return { record, target: parseEnsProjectRecord(record) };
-}
-
-/** The ENS registry of names not yet migrated to ENSv2: the same address on Ethereum and its ENS testnets. */
-export const ENS_V1_REGISTRY: Address = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e";
-
-/** ENSv2's text setter, `setText(bytes dnsName, string, string)` (the Permissioned Resolver's). */
-const INTERFACE_TEXT_V2 = "0xc7279f88";
-/** ENSIP-5 text, which a v1 resolver with `setText(bytes32 node, string, string)` (the Public Resolver) declares. */
-const INTERFACE_TEXT_V1 = "0x59d1d43c";
-
-const erc165Abi = parseAbi(["function supportsInterface(bytes4) view returns (bool)"]);
-const registryAbi = parseAbi(["function resolver(bytes32 node) view returns (address)"]);
-export const ensTextSetterV2Abi = parseAbi(["function setText(bytes name, string key, string value)"]);
-export const ensTextSetterV1Abi = parseAbi(["function setText(bytes32 node, string key, string value)"]);
-
-/** The name's resolvers accept neither text setter ABX FS knows: set the record in the ENS app instead. */
-export class EnsResolverNotWritableError extends Error {
-  constructor(
-    readonly ensName: string,
-    readonly resolver: Address | null,
-  ) {
-    super(
-      resolver
-        ? `${ensName}'s resolver (${resolver}) has neither the ENSv2 nor the v1 text setter: set the ${ENS_PROJECT_RECORD_KEY} record in the ENS app`
-        : `${ensName} has no resolver: it is not registered, or its owner has not set one`,
-    );
-    this.name = "EnsResolverNotWritableError";
-  }
-}
-
-async function supports(client: PublicClient, address: Address, id: `0x${string}`): Promise<boolean> {
-  try {
-    return (await client.readContract({ address, abi: erc165Abi, functionName: "supportsInterface", args: [id] })) === true;
-  } catch {
-    return false;
-  }
-}
-
-export type EnsTextWrite =
-  | {
-      version: "v2";
-      resolver: Address;
-      request: { address: Address; abi: typeof ensTextSetterV2Abi; functionName: "setText"; args: readonly [`0x${string}`, string, string] };
-    }
-  | {
-      version: "v1";
-      resolver: Address;
-      request: { address: Address; abi: typeof ensTextSetterV1Abi; functionName: "setText"; args: readonly [`0x${string}`, string, string] };
-    };
-
-/**
- * Which resolver takes a text write for `name`, and with which setter. ENS asks writers to discover the resolver and
- * check its interface rather than assume one:
- *
- *  - the Universal Resolver's answer, when it declares the ENSv2 setter (a name on ENSv2) or ENSIP-5 text (a v1
- *    resolver it reaches directly);
- *  - otherwise the v1 registry's resolver: a name not yet migrated resolves through a read-only v1 mirror, and its
- *    records are written where they always were.
- *
- * Whether the account may write is the resolver's to say: simulate the request before sending it.
- */
-export async function planEnsTextWrite(client: PublicClient, name: string, key: string, value: string): Promise<EnsTextWrite> {
-  let found: Address | null = null;
-  try {
-    found = await client.getEnsResolver({ name });
-  } catch {
-    found = null;
-  }
-  if (found && found !== zeroAddress) {
-    if (await supports(client, found, INTERFACE_TEXT_V2)) {
-      const request = { address: found, abi: ensTextSetterV2Abi, functionName: "setText", args: [toHex(packetToBytes(name)), key, value] } as const;
-      return { version: "v2", resolver: found, request };
-    }
-    if (await supports(client, found, INTERFACE_TEXT_V1)) {
-      const request = { address: found, abi: ensTextSetterV1Abi, functionName: "setText", args: [namehash(name), key, value] } as const;
-      return { version: "v1", resolver: found, request };
-    }
-  }
-  const legacy = await client.readContract({ address: ENS_V1_REGISTRY, abi: registryAbi, functionName: "resolver", args: [namehash(name)] }).catch(() => zeroAddress);
-  if (legacy !== zeroAddress && (await supports(client, legacy, INTERFACE_TEXT_V1))) {
-    const request = { address: legacy, abi: ensTextSetterV1Abi, functionName: "setText", args: [namehash(name), key, value] } as const;
-    return { version: "v1", resolver: legacy, request };
-  }
-  throw new EnsResolverNotWritableError(name, found && found !== zeroAddress ? found : null);
-}
-
-/**
- * Simulate `write` from `account` and estimate its gas. Throws (nothing sent) when the resolver refuses the account:
- * on ENSv2 it needs `ROLE_SET_TEXT` on the resolver, on v1 it must manage the name.
- */
-export async function simulateEnsTextWrite(
-  client: PublicClient,
-  write: EnsTextWrite,
-  account: Account | Address,
-): Promise<{ gas: bigint }> {
-  await client.simulateContract({ ...write.request, account } as never);
-  const gas = await client.estimateContractGas({ ...write.request, account } as never);
-  return { gas };
-}
-
-/**
- * Send `write` and wait for it to succeed. Refuses a wallet client set up for another chain than `publicClient` reads
- * (`assertWalletChain`): ENS has the same addresses on its testnet.
- */
-export async function sendEnsTextWrite(publicClient: PublicClient, walletClient: WalletClient, write: EnsTextWrite): Promise<Hash> {
-  assertWalletChain(publicClient, walletClient);
-  const account = walletClient.account;
-  if (!account) throw new Error("the wallet client has no account");
-  const hash = await walletClient.writeContract({ ...write.request, account, chain: walletClient.chain } as never);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error(`transaction ${hash} reverted`);
-  return hash;
 }

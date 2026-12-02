@@ -18,7 +18,7 @@ export interface ServerOptions {
    * The handler serves per-project hosts under this base (see `GatewayOptions.hostMode`). `/` and
    * `/healthz` on a CONTENT host belong to the project, so the built-in pages answer only on other
    * hosts (a load balancer probing by IP, or the bare domain). `ens` as given to the handler: an ENS short-link host
-   * is a content host too.
+   * belongs to the handler too (it redirects).
    */
   hostMode?: { baseHost: string; ens?: { chainId: number } };
   /** Sent as `access-control-allow-origin` when set. Off by default: it widens who can read what. */
@@ -71,7 +71,7 @@ export function createGatewayServer(options: ServerOptions): Server {
         status = 200;
         const body = options.hostMode
           ? `ABX FS gateway\n\n  https://<chain>-<org>-<id>.${options.hostMode.baseHost}/\n  https://<chain>-<root>.${options.hostMode.baseHost}/\n` +
-            (options.hostMode.ens ? `  https://<name>.${options.hostMode.baseHost}/   (the project <name>.eth links to)\n` : "")
+            (options.hostMode.ens ? `  https://<name>.${options.hostMode.baseHost}/   (redirects to the project <name>.eth links to)\n` : "")
           : `ABX FS gateway\n\n  ${base}/p/<chainId>/<org>/<tokenId>/latest/…\n  ${base}/cid/<chainId>/<root>/…\n`;
         return send(res, 200, { "content-type": "text/plain; charset=utf-8" }, body, req.method);
       }
