@@ -15,6 +15,9 @@ optimizer_runs = 10_000
 # under the legacy code generator (it never moves stack variables to memory). It is also part of the resolver's address.
 via_ir = false
 verbosity = 2
+# testFuzz_multiLevelTrees builds trees of up to 31 chunks under three branch levels, and its largest inputs need more
+# than the default 2^30.
+gas_limit = 4_294_967_296
 fuzz = { runs = 256 }
 fs_permissions = [
   { access = "read", path = "../contracts-core/out" },
