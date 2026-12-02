@@ -37,6 +37,10 @@ None yet. The open candidates (a `ContentReaderV2`-based presentation, and ABX's
 Merged changes that ship without a new factory, because nothing an org froze depends on them.
 
 - **`FileDataReader`** (#49; deployed on all eight networks, #58): a file's stored data for any codec, in one call.
+- **`ContentReaderV2`** (#59; not deployed yet): `ContentReader`'s interface and, for content in ABX FS's own backends,
+  its results, usually for a fraction of the gas. Clients and new contracts move to it by changing an address. The
+  current generation's presentation stays on `ContentReader`, which keeps working; a presentation over
+  `ContentReaderV2` needs the next generation (#61).
 - **The IPFS CID resolver**: a replaceable companion; no contract stores its address.
 
 ## Keeping this current
