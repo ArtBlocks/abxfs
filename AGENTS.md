@@ -35,7 +35,7 @@ store, so the same bytes resolve whatever org points at them.
 | --- | --- |
 | Understand the on-chain content protocol | [`specs/abx-fs.md`](./specs/abx-fs.md) |
 | Understand orgs, projects, the factory, the hooks, or who can mint | [`specs/abx-fs-orgs.md`](./specs/abx-fs-orgs.md) |
-| Read a file from a contract | [`site/content/docs/reference/contract-reads.mdx`](./site/content/docs/reference/contract-reads.mdx): `ContentReader` for content, `FileDataReader` for stored data of any codec, whole or in ranges (`packages/contracts-companion`) |
+| Read a file from a contract | [`site/content/docs/reference/contract-reads.mdx`](./site/content/docs/reference/contract-reads.mdx): `ContentReaderV2` for content (`ContentReader`, deprecated, has the same interface), `FileDataReader` for stored data of any codec, whole or in ranges (`packages/contracts-companion`) |
 | Understand on-chain IPFS CID derivation | [`specs/abx-fs.md`](./specs/abx-fs.md) §8 and `packages/contracts-companion` (`IpfsCidResolver`) |
 | Work on the gateway | `packages/gateway/src/handler.ts` and `resolve.ts` — `abxfs-gateway` and every site built on the package run this code |
 | Pin everything published to IPFS | `packages/gateway/src/mirror.ts` (`abxfs-mirror`) — one cursor over the cross-org ledger |
@@ -359,6 +359,15 @@ factory `0x4a5D0fCed9b2162Db4517E7248dC0f3243CCB475`: its retirement activates o
 promotion. It is not supported history and must not be indexed or watched; direct remembered-org resolution explains
 retirement without automatic minting, migration or retry. The original `0xC5aBF9fBd94659cdfc173AF30c6052700Fa62798`
 factory remains supported on its original six chains. Candidate overrides must remain usable before promotion.
+
+**Changes that only a new factory can ship go in `docs/factory-generations.md`.** `OrgFactory` locks and renounces
+every org it creates, so the org keeps what the factory froze: its constructor arguments (the ABX series factory, the
+token metadata renderer, the seed source, the stores, `OrgMeta`, the presentation), the hook, enumeration, minter,
+card, traits and links bound to it, and the reader `ProjectPresentation` was built over. A pull request that changes
+any of these, or adds a replacement for one, also adds an entry under "Unreleased" in that file (the frozen component,
+what changes and why) and links itself on the next generation's tracking issue. Say in the pull request that existing
+orgs will not get the change. A change that needs no new factory (a companion nothing frozen calls, an off-chain read)
+goes under "Outside generations".
 
 **Token-owner delegation is disabled in every org** (`disableTokenOwnerDelegation`, an ABX init flag): a
 delegate.xyz delegate would otherwise act as the token owner and could rewrite a project's CID. `ownerOf` is

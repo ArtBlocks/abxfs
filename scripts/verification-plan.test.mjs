@@ -44,6 +44,21 @@ test("a recorded FileDataReader is verified with its three store constructor arg
   assert.deepEqual(ctor, ["constructor(address,address,address)", a.directoryStore, a.fileStore, a.sstore2Backend]);
 });
 
+test("a recorded ContentReaderV2 is verified with its three constructor arguments, and is otherwise absent", () => {
+  assert.equal(verificationInventory(a, d).some(([, c]) => c.endsWith(":ContentReaderV2")), false);
+  const inventory = verificationInventory({ ...a, contentReaderV2: address(30) }, d);
+  assert.equal(inventory.length, 16);
+  const [pkg, contract, addr, ctor] = inventory.find(([, c]) => c.endsWith(":ContentReaderV2"));
+  assert.equal(pkg, "contracts-companion");
+  assert.equal(contract, "src/ContentReaderV2.sol:ContentReaderV2");
+  assert.equal(addr, address(30));
+  assert.deepEqual(ctor, ["constructor(address,address,address)", a.directoryStore, a.fileStore, a.sstore2Backend]);
+  // Beside the candidate presentation generation, which keeps its own ContentReader.
+  const both = verificationInventory({ ...a, contentReaderV2: address(30) }, candidate);
+  assert.equal(both.length, 18);
+  assert.ok(both.some(([, c]) => c.endsWith(":ContentReader")));
+});
+
 test("candidate inventory rejects missing reader and mismatched resolver", () => {
   assert.throws(() => verificationInventory(a, { ...candidate, reader: undefined }), /ContentReader/);
   assert.throws(() => verificationInventory(a, { ...candidate, resolver: address(99) }), /resolver differs/);

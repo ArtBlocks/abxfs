@@ -7,6 +7,7 @@ Operator documentation: deploying the contracts, and the record of what was audi
 | --- | --- |
 | `deploy-runbook.md` | How to deploy ABX FS to a network: the content layer, the IPFS resolver and the org factory, the checks the scripts run, the throwaway rehearsal, and recording the result. |
 | `internal-audit-summary.md` | What the internal audit found, fixed, decided and accepted, and the addresses of the frozen build. |
+| `factory-generations.md` | What each org factory generation froze and changed, and merged changes that only the next generation can ship. |
 
 How to run a gateway of your own is in the user documentation:
 [Run a gateway](https://docs.fs.abx.io/docs/using-abxfs/run-a-gateway).

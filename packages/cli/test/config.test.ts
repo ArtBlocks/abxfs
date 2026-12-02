@@ -108,6 +108,15 @@ describe("file overlay", () => {
     expect(chain.addresses!.fileStore).toBe(CANONICAL.addresses!.fileStore);
   });
 
+  /** The same for ContentReaderV2: a candidate before promotion, beside the canonical ContentReader. */
+  it("accepts a candidate contentReaderV2 before its address is promoted", () => {
+    const candidate = "0x00000000000000000000000000000000000000c2";
+    writeConfig({ chains: { "base-sepolia": { addresses: { contentReaderV2: candidate } } } });
+    const chain = resolveChain(loadConfig(), "base-sepolia");
+    expect(chain.addresses!.contentReaderV2).toBe(candidate);
+    expect(chain.addresses!.contentReader).toBe(CANONICAL.addresses!.contentReader);
+  });
+
   it("keeps builtins available alongside a custom chain", () => {
     writeConfig({
       chains: {

@@ -152,8 +152,10 @@ storing content or to reading it off chain.
 
 - **`IpfsCidResolver`** derives a canonical IPFS CIDv1 on chain from the stored
   content. See [IPFS](/docs/using-abxfs/ipfs).
-- **`ContentReader`** returns a file's content, or a byte range of it, in one call.
-  The current generation's presentation renderer reads through it.
+- **`ContentReaderV2`** returns a file's content, or a byte range of it, in one call.
+  It is not deployed yet. It replaces **`ContentReader`**: the same calls and, for
+  content in ABX FS's own backends, the same results, usually for a fraction of the gas. `ContentReader` is deprecated but stays, because the
+  current generation's presentation renderer reads through it.
 - **`FileDataReader`** returns a file's stored data for any codec in one call,
   labelled with the codec and `outputHash`, with base64 views for data URIs. It is
   deployed on every canonical network, and nothing in ABX FS depends on it. See

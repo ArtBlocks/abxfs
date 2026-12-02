@@ -86,6 +86,11 @@ if (presentation) {
   }
   if (defaultChainBase !== gatewayBase) throw new Error("presentation and OrgMeta gateway defaults differ");
 }
+// ContentReaderV2 has no generation to read it from: check its own store wiring against the bundle.
+if (a.contentReaderV2) {
+  check(a.contentReaderV2, "fileStore", a.fileStore);
+  check(a.contentReaderV2, "directoryStore", a.directoryStore);
+}
 const contracts = verificationInventory(a, { links, card, traits, abx, renderer, seed, gatewayBase, presentation, reader, resolver, defaultChainBase });
 // Never submit today's seven-argument source for an immutable six-argument factory (or vice versa).
 const factoryAbi = JSON.parse(execFileSync("forge", ["inspect", "src/OrgFactory.sol:OrgFactory", "abi", "--json"], {
