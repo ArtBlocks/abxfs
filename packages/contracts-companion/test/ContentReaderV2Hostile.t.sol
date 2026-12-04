@@ -474,6 +474,10 @@ contract ContentReaderV2HostileFuzzTest is BaseCompanionTest {
             code = bytes.concat(hex"00", data, hex"00"); // one byte longer
         } else if (how == 3) {
             code = data; // one byte shorter (STOP removed)
+            // revm takes code starting 0xEF01 for an EIP-7702 designator, and vm.etch refuses one that is not 23 bytes
+            // (about 1 in 65,536 random chunks). No contract can have code starting 0xEF (EIP-3541), so prefix 0xFF:
+            // still not the recorded shape (how == 1), and how == 5 covers the designator itself.
+            if (code.length >= 2 && code[0] == 0xef && code[1] == 0x01) code = bytes.concat(hex"ff", data);
         } else if (how == 4) {
             code = ""; // code removed (as if self-destructed)
         } else {

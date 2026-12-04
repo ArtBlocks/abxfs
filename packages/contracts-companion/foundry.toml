@@ -16,6 +16,12 @@ optimizer_runs = 10_000
 via_ir = false
 verbosity = 2
 fuzz = { runs = 256 }
+# Each test's gas budget (forge's default is 2^30). The hostile fuzz suites in ContentReaderV2Hostile.t.sol cap every
+# read at 60M gas and make up to 24 reads (three readers per check). A chunk whose backend burns all the gas it is
+# given (BURN, WRITE_ATTEMPT, LOG_ATTEMPT, VALUE_CALL) fails the same way at any gas but takes the whole cap from every
+# read that reaches it, so one seed can need about 1.5B, and under 2^30 those tests ran out of gas on some seeds. Every
+# read stays capped at 60M, so no result changes; the test can finish. (Inline `forge-config: gas_limit` is ignored.)
+gas_limit = 4_294_967_296
 fs_permissions = [
   { access = "read", path = "../contracts-core/out" },
   { access = "read", path = "../protobuf-sol/test/fixtures" },

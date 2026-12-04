@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSecretLikePath, sniffSecretContent, sniffSecret, sniffSecretSource, isSecretLikeName, normalizeSecretName } from "../../src/secret-names.js";
+import { isSecretLikePath, sniffSecretContent, sniffSecret, sniffSecretSource, isSecretLikeName, normalizeSecretName, SNIFF_BYTES } from "../../src/secret-names.js";
 
 const gc = (globalThis as { gc?: () => void }).gc;
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -138,14 +138,30 @@ describe("Audit5 bypasses", () => {
   it("a 1 GB source is scanned in bounded memory (head + tail, no whole-file read)", () => {
     const size = 1024 * 1024 * 1024;
     let maxRead = 0;
-    const src = { size, read: (a: number, b: number) => { maxRead = Math.max(maxRead, b - a); const x = new Uint8Array(b - a).fill(120); return x; } };
+    let totalRead = 0;
+    const outside: Array<[number, number]> = [];
+    const src = {
+      size,
+      read: (a: number, b: number) => {
+        maxRead = Math.max(maxRead, b - a);
+        totalRead += b - a;
+        // Only the head and the tail windows may be read, never the middle of the file.
+        if (!(b <= SNIFF_BYTES || a >= size - SNIFF_BYTES - 2)) outside.push([a, b]);
+        return new Uint8Array(b - a).fill(120);
+      },
+    };
     gc?.();
     const before = process.memoryUsage().rss;
     const r = sniffSecretSource(src, "big.txt");
     const grown = process.memoryUsage().rss - before;
     expect(r.partial).toBe(true);
     expect(maxRead).toBeLessThanOrEqual(1024 * 1024);
-    expect(grown).toBeLessThan(100 * 1024 * 1024);
+    // The exact bound: the bytes requested are the two windows plus segment overlaps, independent of the file's size.
+    expect(outside).toEqual([]);
+    expect(totalRead).toBeLessThanOrEqual(2 * SNIFF_BYTES + 64 * 1024);
+    // A coarse backstop only. RSS is process-wide and moves with GC timing (CI measured ~105 MB growth against a
+    // 100 MB limit), so it is held far below a whole-file read (1 GB) rather than near the real footprint.
+    expect(grown).toBeLessThan(256 * 1024 * 1024);
   });
   it("a file over 2 GiB is flagged tooLarge and only its ends are read", () => {
     const src = { size: 3 * 1024 ** 3, read: (a: number, b: number) => new Uint8Array(b - a).fill(120) };
