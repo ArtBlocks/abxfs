@@ -47,12 +47,14 @@ abxfs read <root> --path index.html --chain <network>
 abxfs info --project-id 0 --org <org> --chain <network>
 ```
 
-Accounts with budgeted sponsorship can use the same ABX account and agent approval for FS uploads on
+Accounts with budgeted sponsorship can use the same ABX account and agent approval for FS uploads and updates on
 Base, Arbitrum, and their Sepolia testnets. To try it on Base Sepolia:
 
 ```bash
 abxfs auth login
 abxfs upload ./site --chain base-sepolia --name my-project --embedded
+# After editing files, use the org and project ID printed by the upload.
+abxfs update ./edits --project-id <id> --org <org> --chain base-sepolia --embedded --overlay
 ```
 
 The CLI opens browser sign-in if you need an account. It uses the saved creator-wallet grant when

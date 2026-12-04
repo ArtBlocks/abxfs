@@ -20,9 +20,9 @@ Settings come from a config file and from environment variables; the one secret,
   and `defaultBundleGasBudget`. Reads against a canonical chain need none of this;
   the SDK ships the addresses. A chain the registry lists but ABX FS has not been
   deployed to loads without addresses, and every command on it says so.
-- **`ABXFS_PRIVATE_KEY`** in the environment supplies the local signer for writes. For uploads on Base,
+- **`ABXFS_PRIVATE_KEY`** in the environment supplies the local signer for writes. For uploads and project updates on Base,
   Arbitrum, and their Sepolia testnets, accounts with budgeted sponsorship can use `abxfs auth login`
-  and `abxfs upload --embedded` to use the shared ABX creator wallet.
+  and `abxfs upload --embedded` or `abxfs update --embedded` to use the shared ABX creator wallet.
 
 A config file's values are checked when it loads: `rpcUrl` and every `fallbackRpcUrls` entry must be an
 `http(s)` URL, `org` and every address an address, `defaultBundleGasBudget` a positive whole number. A key the CLI
@@ -337,6 +337,18 @@ operations to add/replace supplied directory files while keeping omitted paths;
 it does not remove them. File-kind projects use a single replacement. Review the
 proposed root, mode and file changes before sending. For explicit remove/edit
 batches, use the SDK draft APIs.
+
+`abxfs update --embedded` publishes a full replacement or an `--overlay` with your
+ABX creator wallet instead of `ABXFS_PRIVATE_KEY`, on the same networks as
+`upload --embedded` (Base, Arbitrum and their Sepolia testnets). It needs `abxfs auth login`
+and requires `--project-id` and the org (`--org`, `ABXFS_ORG` or the chain's `org`), because token
+ids repeat across orgs. Before anything is paid for, the CLI checks that the creator wallet owns the
+project and that its head is still the reviewed root. A dry run never opens the wallet. If the
+budget is exhausted before publication, inspect the head with the printed `abxfs info` command.
+If the head and local files still match the plan, repeat your original update with the same flags
+when sponsorship is available. The uploader reuses confirmed content. If a write is still pending,
+check its operation ID with `abxfs auth operation <id>`. A confirmed version with a pending tag or
+presentation change needs only the remaining step.
 
 Upload and update accept `--json` for one stdout result, with progress on stderr.
 Dry runs require no signer and include proposed root/path, requested and concrete
