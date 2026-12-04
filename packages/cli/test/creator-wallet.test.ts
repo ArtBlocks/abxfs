@@ -10,7 +10,7 @@ import {
 import { AbxfsClient } from "@artblocks/abxfs-sdk";
 import { ANVIL_POLLING_MS, startAnvilWithAbxfs } from "../../sdk/test/helpers/anvil.js";
 import { createClient } from "../src/client.js";
-import { creatorUploadWallet } from "../src/creator-wallet.js";
+import { creatorWriteWallet } from "../src/creator-wallet.js";
 
 vi.mock("@artblocks/abx-creator-wallet", async (load) => ({
   ...await load<typeof import("@artblocks/abx-creator-wallet")>(),
@@ -45,7 +45,7 @@ test.each([
   const send = vi.fn().mockResolvedValue({ txHash });
   const close = vi.fn();
   vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close });
-  const wallet = await creatorUploadWallet({ ...chain, chainId: network.id });
+  const wallet = await creatorWriteWallet({ ...chain, chainId: network.id });
   expect(wallet.client.walletClient?.account?.address).toBe(address);
   expect(sponsoredWalletAddress).toHaveBeenCalledWith(key, expect.objectContaining({ requireSponsorshipBudget: true }));
   expect(openSponsoredSession).not.toHaveBeenCalled();
@@ -68,15 +68,31 @@ test.each([
   expect(close).toHaveBeenCalledTimes(1);
 });
 
+test("labels an update with the reviewed account and releases its one grant", async () => {
+  const send = vi.fn().mockResolvedValue({ txHash });
+  const close = vi.fn();
+  vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close });
+  const wallet = await creatorWriteWallet(chain, "update");
+  expect(openSponsoredSession).not.toHaveBeenCalled();
+  const signer = wallet.client.walletClient!;
+  await signer.writeContract({ ...request, account: signer.account!, chain: baseSepolia });
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    op: "abxfs-update", chainId: baseSepolia.id, to: target, value: "0x0", data: encodeFunctionData(request),
+  }));
+  await wallet[Symbol.asyncDispose]();
+  await wallet.close();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
 test("refuses Ethereum sponsorship before accessing the provider", async () => {
-  await expect(creatorUploadWallet({ ...chain, chainId: mainnet.id })).rejects.toThrow(/Base, Arbitrum, and their Sepolia testnets/);
+  await expect(creatorWriteWallet({ ...chain, chainId: mainnet.id })).rejects.toThrow(/Base, Arbitrum, and their Sepolia testnets/);
   expect(sponsoredWalletAddress).not.toHaveBeenCalled();
   expect(openSponsoredSession).not.toHaveBeenCalled();
 });
 
 test("refuses an account outside the sponsorship budget before requesting a grant", async () => {
   vi.mocked(sponsoredWalletAddress).mockRejectedValueOnce(new Error("Budgeted ABX sponsorship is not available"));
-  await expect(creatorUploadWallet({ ...chain, chainId: arbitrum.id })).rejects.toThrow(/Budgeted ABX sponsorship/);
+  await expect(creatorWriteWallet({ ...chain, chainId: arbitrum.id })).rejects.toThrow(/Budgeted ABX sponsorship/);
   expect(openSponsoredSession).not.toHaveBeenCalled();
 });
 
@@ -84,7 +100,7 @@ test("returns a sponsorship refusal without wrapping it as a gas failure or retr
   const denial = new CreatorSponsorshipBudgetError(10_000, null);
   const send = vi.fn().mockRejectedValue(denial);
   vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close: vi.fn() });
-  const wallet = await creatorUploadWallet(chain);
+  const wallet = await creatorWriteWallet(chain);
   const signer = wallet.client.walletClient!;
   await expect(signer.writeContract({ ...request, account: signer.account!, chain: baseSepolia })).rejects.toBe(denial);
   expect(send).toHaveBeenCalledTimes(1);
@@ -123,7 +139,7 @@ test("resumes an on-chain upload after the creator-wallet sponsorship budget den
     const file = { path: "pilot.html", bytes, mimeType: "text/html" };
     const opts = { maxBundleGas: 1 };
     const localChain = { ...chain, rpcUrl: anvil.rpcUrl };
-    const first = await creatorUploadWallet(localChain);
+    const first = await creatorWriteWallet(localChain);
     const reviewed = await first.client.uploadFile(file, { ...opts, dryRun: true });
     expect(openSponsoredSession).not.toHaveBeenCalled();
     try {
@@ -134,7 +150,7 @@ test("resumes an on-chain upload after the creator-wallet sponsorship budget den
     expect(firstSend).toHaveBeenCalledTimes(2);
     expect((await firstSend.mock.results[0]!.value).receipt.status).toBe("success");
 
-    const resumed = await creatorUploadWallet(localChain);
+    const resumed = await creatorWriteWallet(localChain);
     try {
       const result = await resumed.client.uploadFile(file, opts);
       expect(result.rootCid).toBe(reviewed.rootCid);

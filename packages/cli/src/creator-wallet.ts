@@ -31,16 +31,16 @@ export function creatorToken(): string | undefined {
   return token;
 }
 
-export interface UploadWallet {
+export interface CreatorWriteWallet extends AsyncDisposable {
   client: AbxfsClient;
   close(): Promise<void>;
 }
 
 /** The native provider sees the same creator wallet as ABX. Open its grant lazily after FS review. */
-export async function creatorUploadWallet(chain: ChainConfig): Promise<UploadWallet> {
+export async function creatorWriteWallet(chain: ChainConfig, operation: "upload" | "update" = "upload"): Promise<CreatorWriteWallet> {
   const chainKey = sponsoredChainKeys.get(chain.chainId);
   if (!chainKey) {
-    throw new CliRefusal("Sponsored creator-wallet uploads are available on Base, Arbitrum, and their Sepolia testnets.");
+    throw new CliRefusal("Sponsored creator-wallet writes are available on Base, Arbitrum, and their Sepolia testnets.");
   }
   const token = creatorToken();
   if (!token) throw new CliRefusal("Sign in with abxfs auth login to use the creator wallet.");
@@ -78,10 +78,10 @@ export async function creatorUploadWallet(chain: ChainConfig): Promise<UploadWal
     try {
       const signer = await session;
       if (signer.address.toLowerCase() !== address.toLowerCase()) {
-        throw new CliRefusal("The creator wallet changed after review. Review the upload again.");
+        throw new CliRefusal("The creator wallet changed after review. Review the project write again.");
       }
       const sent = await signer.send({
-        op: "abxfs-upload",
+        op: `abxfs-${operation}`,
         to: request.address,
         data,
         value: "0x0",
@@ -97,15 +97,18 @@ export async function creatorUploadWallet(chain: ChainConfig): Promise<UploadWal
     }
   };
 
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    const opened = await session?.catch(() => undefined);
+    opened?.close();
+  };
   // Pass refusals straight back to FS. A viem transaction error without revert data can be treated
   // as a gas-estimation failure and trigger a bundle split, which is unsafe for an unknown submit.
   return {
     client: new AbxfsClient({ publicClient: read.publicClient, addresses: read.addresses,
       walletClient: { ...walletClient, writeContract } as WalletClient }),
-    async close() {
-      closed = true;
-      const opened = await session?.catch(() => undefined);
-      opened?.close();
-    },
+    close,
+    [Symbol.asyncDispose]: close,
   };
 }
