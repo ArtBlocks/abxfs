@@ -60,6 +60,7 @@ const ENV = {
   allow: "ABXFS_ALLOWLIST",
   "allow-orgs": "ABXFS_ALLOW_ORGS",
   "content-domain": "ABXFS_CONTENT_DOMAIN",
+  ens: "ABXFS_ENS_CHAIN",
   project: "ABXFS_PROJECT",
   "max-file-bytes": "ABXFS_MAX_FILE_BYTES",
   "root-max-age": "ABXFS_ROOT_MAX_AGE",
@@ -76,6 +77,7 @@ const { values, tokens } = atStartup(() => parseArgs({
     allow: { type: "string", default: process.env[ENV.allow] },
     "allow-orgs": { type: "string", default: process.env[ENV["allow-orgs"]] },
     "content-domain": { type: "string", default: process.env[ENV["content-domain"]] },
+    ens: { type: "string", default: process.env[ENV.ens] },
     "path-mode": { type: "boolean", default: false },
     project: { type: "string", default: process.env[ENV.project] },
     tag: { type: "string" },
@@ -128,6 +130,12 @@ if (values.help) {
   --path-mode   the shared-origin /g/p/… and /g/cid/… layout. UNSAFE for content you do not trust: every
                 project shares ONE origin, so any project's script can read and impersonate every other.
 
+  --ens <network>
+                with --content-domain: also answer ENS short links. https://<name>.<host>/ redirects to
+                the project whose io.abx.fs text record <name>.eth holds on this ENS network (ethereum,
+                or sepolia), at its latest version. The network must be among --chains. Off by default:
+                every unknown label then costs an ENS read.
+
   --chains <network>,…
                 the networks to serve (names, or chain ids). Default: every network with a deployment.
 
@@ -146,7 +154,7 @@ if (values.help) {
                 Raw /g/cid/<chain>/<root> URLs are refused (a root names content, not an org).
   --deny   one subject per line; refuse any request that names one. # comments ok.
   --allow  one subject per line; serve ONLY requests that name one.
-  subjects: project:<chain>:<org>:<id>  org:<chain>:<org>  root:<0x…cid>`);
+  subjects: project:<chain>:<org>:<id>  org:<chain>:<org>  root:<0x…cid>  ens:<chain>:<name>.eth`);
   process.exit(0);
 }
 
@@ -212,6 +220,8 @@ function projectOption() {
   };
 }
 const project = atStartup(projectOption);
+const ensChainId = values.ens?.trim() ? flagAtStartup("ens", () => parseOneChain(values.ens, "--ens")) : undefined;
+if (ensChainId !== undefined && !contentDomain) notStarted(`${named("ens")} serves short links under --content-domain, and no content domain is given`);
 
 const chosen = [Boolean(contentDomain), values["path-mode"], Boolean(project)].filter(Boolean).length;
 if (chosen !== 1) {
@@ -236,6 +246,13 @@ if (values["path-mode"]) {
   );
 }
 
+if (ensChainId !== undefined) {
+  const ensChain = chains.find((c) => c.id === ensChainId);
+  if (!ensChain) notStarted(`${named("ens")}: chain ${ensChainId} is not among the chains served (add it to --chains)`);
+  if (!ensChain.client.chain?.contracts?.ensUniversalResolver) notStarted(`${named("ens")}: chain ${ensChainId} has no ENS deployment`);
+}
+const hostMode = contentDomain ? { baseHost: contentDomain, ...(ensChainId !== undefined ? { ens: { chainId: ensChainId } } : {}) } : undefined;
+
 // br and zstd from node:zlib (gzip and deflate come from the platform's streams), each capped at the file limit.
 await registerNodeCodecs({ maxOutputBytes: maxFileBytes });
 
@@ -244,7 +261,7 @@ await registerNodeCodecs({ maxOutputBytes: maxFileBytes });
 const handler = atStartup(() =>
   createGateway({
     chains,
-    ...(contentDomain ? { hostMode: { baseHost: contentDomain } } : {}),
+    ...(hostMode ? { hostMode } : {}),
     ...(values["path-mode"] ? { pathMode: { basePath } } : {}),
     ...(project ? { project } : {}),
     maxFileBytes,
@@ -257,7 +274,7 @@ const server = createGatewayServer({
   handler,
   basePath,
   ...(project ? { projectMode: true } : {}),
-  ...(contentDomain ? { hostMode: { baseHost: contentDomain } } : {}),
+  ...(hostMode ? { hostMode } : {}),
   ...(cors ? { cors } : {}),
   onRequest: ({ method, path, status, ms }) => log(`${status} ${method} ${path} ${ms}ms`),
 });
@@ -271,6 +288,7 @@ server.listen(port, host, () => {
         : `listening on http://${host}:${port}${basePath} (path mode)`,
   );
   log(`chains: ${chains.map((c) => `${c.name ?? c.id} (${c.id})`).join(", ")}`);
+  if (ensChainId !== undefined) log(`ENS short links: https://<name>.${contentDomain}/ for <name>.eth on chain ${ensChainId}`);
   log(filters.length ? `filtering: ${[values.deny && `deny ${values.deny}`, values.allow && `allow ${values.allow}`, values["allow-orgs"] && `orgs only (${values["allow-orgs"]})`].filter(Boolean).join(", ")}` : "filtering: none");
 });
 

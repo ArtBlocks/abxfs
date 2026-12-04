@@ -398,7 +398,14 @@ controlled and websites use root-absolute links, so a project is served at
 domain>/` (`packages/sdk/src/content-host.ts`), from an origin that holds no secret, no session and no cookie. Every URL
 names its chain, a raw root's too, and a gateway reads only that chain: a root is the same on every chain, so a URL
 without one made the gateway ask every chain it served, and a made-up root cost one read per chain. Do not add a
-chain-less form or a default chain back. The
+chain-less form or a default chain back. The one exception is the opt-in ENS short link, `https://<label>.<content
+domain>/` for `<label>.eth` (`packages/sdk/src/ens.ts`, `hostMode.ens`): its ENS chain is the gateway's configuration
+and its `io.abx.fs` record names the project's chain, so it still costs one ENS read and one project read, never one
+per chain. It is parsed LAST (a project or root label is never a name), puts `ens:<chain>:<name>` AND the record's
+project and org in its one filter call (so org allowlists hold), and only ever answers with a temporary redirect to
+the project's own host (latest version, path and query kept, `s-maxage=30`). Never serve a project on the alias: the
+owner can repoint it, and the next project would inherit the origin's storage. ABX FS writes no ENS records; the
+owner sets `io.abx.fs` in the ENS app (`abxfs ens show` reads it). The
 content domain should be a SEPARATE registrable domain from the app (sibling subdomains are same-site, so SameSite
 cookies do not isolate them), and on the Public Suffix List once it qualifies (the list wants thousands of publishers
 first). `/g/p/…` and `/g/cid/…` on the app origin are strict redirects to the content origin, which is how the

@@ -24,7 +24,8 @@ export interface FilterContext {
    * if ANY of them matches. See `subjects.ts`.
    *
    * The handler calls the filter up to THREE times for one request: first with what the URL names (before
-   * any chain read); for a project, again with the ROOT the project resolved to added; and again, once the
+   * any chain read; an ENS short link is called once, after its record is read, with the name, the project it points
+   * at and that project's org, before it redirects); for a project, again with the ROOT the project resolved to added; and again, once the
    * path is located, with the CID actually SERVED added (a file, or the directory being listed), when that is
    * not the root itself. So a filter MUST be idempotent and side-effect free, and must treat a `root:` subject
    * it sees on any request as it would on a root request. (A blocked file is therefore refused under every
@@ -69,8 +70,14 @@ export interface GatewayOptions {
    * project's code never shares an origin with another's. Strict, canonical parsing only; anything
    * else under `baseHost` is a 404. `baseHost` carries its port when it has one (`localhost:3001`).
    * This is what a production deployment should run.
+   *
+   * `ens` also answers ENS short links: `<label>.<baseHost>` redirects (307, path and query kept) to the latest
+   * version of the project whose `io.abx.fs` record `<label>.eth` holds on ENS chain `chainId` (one of the chains
+   * served). It never serves the project itself: the name's owner can repoint it, and a project served on the alias
+   * would leave its storage there for the next. Off unless set: each unknown label costs an ENS read, which a project
+   * or root host never does.
    */
-  hostMode?: { baseHost: string };
+  hostMode?: { baseHost: string; ens?: { chainId: number } };
   /**
    * Serve ONE project at the root of the host, instead of the whole namespace. Every path is a path
    * inside the project. By default it follows `latest`; name a `tag` or `version` to pin it.

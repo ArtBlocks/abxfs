@@ -1,5 +1,6 @@
 import type { Address, PublicClient } from "viem";
 import {
+  ENS_PROJECT_RECORD_KEY,
   PAGE_MAX,
   ProjectKind,
   LimitExceededError,
@@ -13,6 +14,8 @@ import {
   locateByte,
   locateContent,
   entryNameBytes,
+  parseEnsProjectRecord,
+  readEnsProjectRecord,
   readChunkSlices,
   readFile,
   readProject,
@@ -22,6 +25,7 @@ import {
   PathNotResolvedError,
   type AbxfsCid,
   type ContractAddresses,
+  type EnsProjectTarget,
   type FileInfo,
   type OrgGeneration as OrgGen,
 } from "@artblocks/abxfs-sdk";
@@ -179,6 +183,48 @@ async function cachedGeneration(chain: GatewayChain, org: Address): Promise<OrgG
     const generation = looked.found ?? null;
     remember(m, key, generation, generation ? POSITIVE_ORG_TTL_MS : NEGATIVE_ORG_TTL_MS);
     return generation;
+  });
+}
+
+/*
+ * ENS short links. A name's record can change at any moment, so both answers (where it points, and that it points
+ * nowhere) are held for the same short time, and a shared cache may hold the 404 as long. A record that is set, read
+ * through a replica that has not seen it, is visible after that.
+ */
+const ENS_TTL_MS = 30_000;
+const ENS_EDGE_MISS_TTL_S = 30;
+const ensCache = new WeakMap<object, Map<string, Timed<EnsProjectTarget | GatewayError>>>();
+const ensFlights = new WeakMap<object, Map<string, Promise<EnsProjectTarget>>>();
+
+/**
+ * The project `name`'s `io.abx.fs` record points at, read on `chain` (the ENS chain) with CCIP-Read off. A name with
+ * no resolver, no record, or a record that is not a project is a 404; a read that could not be completed is a 503.
+ */
+export async function resolveEnsLink(chain: GatewayChain, name: string): Promise<EnsProjectTarget> {
+  const m = cacheFor(ensCache, chain.client);
+  const key = `${resetEpoch}:${chain.id}:${name}`;
+  const hit = recall(m, key);
+  if (hit) {
+    if (hit.value instanceof GatewayError) throw hit.value;
+    return hit.value;
+  }
+  return singleFlight(cacheFor(ensFlights, chain.client), key, async () => {
+    const record = await readOrRevert(() => readEnsProjectRecord(chain.client, name), () => null);
+    const target = parseEnsProjectRecord(record);
+    if (!target) {
+      const miss = new GatewayError(
+        record === null
+          ? `${name} does not link to an ABX FS project`
+          : `${name}'s ${ENS_PROJECT_RECORD_KEY} record is not a project (eip155:<chain>/erc721:<org>/<token id>)`,
+        404,
+        true,
+        ENS_EDGE_MISS_TTL_S,
+      );
+      remember(m, key, miss, ENS_TTL_MS);
+      throw miss;
+    }
+    remember(m, key, target, ENS_TTL_MS);
+    return target;
   });
 }
 
