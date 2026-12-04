@@ -115,7 +115,7 @@ describe("update --embedded", () => {
     h.update.mockRejectedValue(new Error("Check abxfs auth operation op_test before retrying."));
     await run("--embedded");
     expect(output()).toMatchObject({ ok: false, error: expect.stringContaining("abxfs auth operation op_test") });
-    expect(output().recovery).toBeUndefined();
+    expect(output()).toMatchObject({ retryPublish: false, recovery: [expect.stringMatching(/^abxfs info --project-id 3 /)] });
     expect(h.update).toHaveBeenCalledTimes(1);
     expect(h.close).toHaveBeenCalledTimes(1);
   });

@@ -88,6 +88,8 @@ export function updateCommand(): Command {
         const cfg = loadConfig();
         const chain = resolveChain(cfg, opts.chain);
         const org = requireOrg(chain, opts.org);
+        const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
+        const projectFlags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
         // A dry run never opens a signer: the creator wallet is only built for a real write, and its
         // session opens lazily on the first send, after review.
         await using creator = !opts.dryRun && opts.embedded ? await creatorWriteWallet(chain, "update") : undefined;
@@ -229,16 +231,20 @@ export function updateCommand(): Command {
             opts: runOptions,
           });
         } catch (cause) {
-          if (!(cause instanceof CreatorSponsorshipBudgetError)) throw cause;
+          if (!creator) throw cause;
+          if (!(cause instanceof CreatorSponsorshipBudgetError)) {
+            // A lost response may follow a successful send. Inspect the operation and project before any retry.
+            report({ retryPublish: false, recovery: [`abxfs info ${projectFlags}`] });
+            throw cause;
+          }
           // A refused reservation precedes submission. Confirmed publication and uncertain sends
           // have distinct errors from the SDK and must never suggest a second publish.
-          const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
           report({ phase: "budget-refused", contentTransactions });
           throw new PendingWriteError(
             `${cause.message} This update did not publish a version. Confirmed content can be reused. ` +
             `Check the project head is still ${existingRootCid} before repeating your original update with the same files and options. ` +
             `The reviewed root was ${preflight.rootCid}.`,
-            `abxfs info --project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`,
+            `abxfs info ${projectFlags}`,
           );
         }
         report({ published: true, outcome: "published", phase: "published", root: result.newRootCid,
@@ -270,13 +276,11 @@ export function updateCommand(): Command {
             phase = "set-method";
             if (!methodDone) { const hash = await client.setPresentationMethod(tokenId, presentation.method); phases.push({ phase, txHash: hash }); finalPresentationHash = hash; methodDone = true; report({ phases }); }
           } catch (error) {
-            const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-            const flags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
             const target = presentation.target;
             const selection = target.selection === 1 ? `--version ${target.version}` : target.selection === 2 ? `--tag ${shellArg(target.tag)}` : "--latest";
             const method = ["chain-gateway", "embedded", "ipfs"][presentation.method]!;
-            const commands = [ ...(!targetDone ? [`abxfs presentation set-target ${selection} --path ${shellArg(presentation.path)} ${flags}`] : []),
-              ...(!methodDone ? [`abxfs presentation set-method ${method} ${flags}`] : []), `abxfs presentation preview ${flags}` ];
+            const commands = [ ...(!targetDone ? [`abxfs presentation set-target ${selection} --path ${shellArg(presentation.path)} ${projectFlags}`] : []),
+              ...(!methodDone ? [`abxfs presentation set-method ${method} ${projectFlags}`] : []), `abxfs presentation preview ${projectFlags}` ];
             report({ phase, phases, retryPublish: false });
             throw new UploadPresentationError({ org, tokenId, root: result.newRootCid, chainId: chain.chainId, phase }, commands.join(" && "), error);
           }
@@ -285,13 +289,11 @@ export function updateCommand(): Command {
           const completeMetadata = await client.verifyPresentationTokenUri(tokenId, { afterTransactionHash: finalPresentationHash });
           report({ completeMetadata });
           if (!completeMetadata.ok) {
-            const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-            const flags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
             report({ outcome: "published_warning", warning: redact(completeMetadata.reason), retryPublish: false,
-              recovery: [`abxfs presentation preview ${flags}`, `abxfs presentation set-method chain-gateway ${flags}`] });
+              recovery: [`abxfs presentation preview ${projectFlags}`, `abxfs presentation set-method chain-gateway ${projectFlags}`] });
             console.warn(kleur.yellow("!"), `Published successfully; ${redact(completeMetadata.reason)}. Do not rerun update.`);
-            console.warn(`Inspect: abxfs presentation preview ${flags}`);
-            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${flags}`);
+            console.warn(`Inspect: abxfs presentation preview ${projectFlags}`);
+            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${projectFlags}`);
           }
         }
         await printProjectLinks(client, tokenId);
@@ -306,14 +308,11 @@ export function updateCommand(): Command {
             warning = `could not preview presentation: ${redact(error instanceof Error ? error.message.split("\n")[0]! : String(error))}`;
           }
           if (warning) {
-            const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined)
-              ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-            const flags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
             report({ outcome: "published_warning", warning, retryPublish: false,
-              recovery: [`abxfs presentation preview ${flags}`, `abxfs presentation set-method chain-gateway ${flags}`] });
+              recovery: [`abxfs presentation preview ${projectFlags}`, `abxfs presentation set-method chain-gateway ${projectFlags}`] });
             console.warn(kleur.yellow("!"), safe(`Published successfully, but ${warning}. The existing presentation method is preserved; do not rerun update.`));
-            console.warn(`Inspect: abxfs presentation preview ${flags}`);
-            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${flags}`);
+            console.warn(`Inspect: abxfs presentation preview ${projectFlags}`);
+            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${projectFlags}`);
           }
         }
       }),
