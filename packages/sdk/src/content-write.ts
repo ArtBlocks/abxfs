@@ -21,7 +21,7 @@
 import { encodeFunctionData, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
 
 import { chunkStoreAbi, directoryStoreAbi, fileStoreAbi } from "./abi.js";
-import { contentWriteGas, packBundles, type PackOptions } from "./gas.js";
+import { contentWriteGas, fitsSingleCall, packBundles, resolveSingleCallLimits, type PackOptions } from "./gas.js";
 import { LEGACY_GAS_SCHEDULE, type GasEstimate, type GasSchedule } from "./gas-schedule.js";
 import { createDirectoryGas, createFileGas, nodeGasEstimate } from "./node-gas.js";
 import { ZERO_HASH } from "./cid.js";
@@ -114,6 +114,31 @@ export interface ContentPlan {
   entryNodesToCreate: PlannedEntryNode[];
   /** Directories to register via `DirectoryStore.createDirectory`. */
   dirsToCreate: PlannedDirToCreate[];
+}
+
+export type FitOptions = NonNullable<Parameters<typeof resolveSingleCallLimits>[0]>;
+
+/** Check that each missing chunk and tree node fits in an individual transaction. */
+export function assertContentPlanFits(
+  plan: Pick<ContentPlan, "chunksToWrite"> & Partial<Omit<ContentPlan, "chunksToWrite">>,
+  opts: FitOptions = {},
+): void {
+  const schedule = opts.schedule ?? LEGACY_GAS_SCHEDULE;
+  const ceiling = resolveSingleCallLimits(opts);
+  for (const n of [...(plan.chunkNodesToCreate ?? []), ...(plan.entryNodesToCreate ?? [])]) {
+    const est = nodeGasEstimate(n, schedule);
+    if (!fitsSingleCall(est, ceiling)) {
+      throw new Error(
+        `a level-${n.level} node needs about ${est.execution + est.state} gas, more than one transaction can use on this network ` +
+          `(${ceiling.maxGas}). Nothing was written.`,
+      );
+    }
+  }
+  for (const c of plan.chunksToWrite) {
+    if (!fitsSingleCall(contentWriteGas(c.input.length, { dataLength: c.size, input: c.input, schedule }), ceiling)) {
+      throw new Error(`a chunk of ${c.input.length} input bytes is more than one transaction can store on this network`);
+    }
+  }
 }
 
 /** A file to plan: its CID, tree, metadata and planned chunks (`plan.ts`). */

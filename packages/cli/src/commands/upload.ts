@@ -10,7 +10,7 @@ import {
   autoRegisterNodeCodecs,
   codecName,
   defaultOrgName,
-  gasScheduleForChain,
+  detectGasSchedule,
   assertValidPublishInputs,
   orgGenerations,
   PresentationSelection,
@@ -140,7 +140,6 @@ export function uploadCommand(): Command {
 
       const { codec, fastLz } = resolveContentOptions(chain, opts);
       const maxBundleGas = maxBundleGasFlag ?? chain.defaultBundleGasBudget;
-      const gas = maxBundleGas !== undefined ? { maxBundleGas } : {};
       const kind = resolveKind(path, requestedKind, opts.kind);
 
       // The content, read and checked (symlinks, hidden files, secrets) before anything else happens.
@@ -171,6 +170,8 @@ export function uploadCommand(): Command {
       const preflight = file
         ? await client.uploadFile(file, { codec, fastLz, dryRun: true })
         : await client.planUpload(files, { codec, fastLz, emptyDirectories });
+      const gasSchedule = await detectGasSchedule(client.publicClient);
+      const gas = { gasSchedule, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}) };
       const summary = await summarizeUpload({
         addresses: client.addresses,
         files,
@@ -178,7 +179,7 @@ export function uploadCommand(): Command {
         codec,
         fastLz,
         maxBundleGas,
-        gasSchedule: gasScheduleForChain(chain.chainId),
+        gasSchedule,
       });
 
       if (opts.dryRun) {

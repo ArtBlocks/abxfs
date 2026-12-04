@@ -37,14 +37,11 @@ import { CODEC_NONE } from "./compression.js";
 import {
   assertDirectoryFits,
   assertFileFits,
-  contentWriteGas,
   estimateProjectOp,
-  fitsSingleCall,
   resolveBundleLimits,
   resolveSingleCallLimits,
 } from "./gas.js";
 import { LEGACY_GAS_SCHEDULE, resolveGasSchedule, type GasSchedule } from "./gas-schedule.js";
-import { nodeGasEstimate } from "./node-gas.js";
 import { ZERO_HASH } from "./cid.js";
 import { packFile, type PackedTree } from "./nodes.js";
 import { emptyDirectoryChanges, walkDirectoryTree } from "./read.js";
@@ -53,12 +50,14 @@ import { waitForSuccessfulReceipt } from "./receipts.js";
 import { assertValidPublishInputs } from "./validate.js";
 import { assertHookAcceptsContent, contentStores } from "./stores.js";
 import {
+  assertContentPlanFits,
   buildContentStages,
   packStages,
   probeContentPlan,
   runContentStages,
   type ContentPlan,
   type FileToPlan,
+  type FitOptions,
   type PublishPhase,
   type PublishProgress,
   type StageId,
@@ -480,8 +479,6 @@ function assertTreesFit(
 }
 
 /** What decides whether one call fits: the chain's schedule, and the block and simulation bounds when known. */
-type FitOptions = { blockGasLimit?: bigint | number; safetyFactor?: number; schedule?: GasSchedule; simulationGasCap?: number };
-
 /**
  * Refuse a plan that cannot be written, before any content is paid for: a node whose estimated gas is above what one
  * transaction may use (only reachable with an explicitly tiny ceiling, or a hand-built plan), or a chunk larger than a
@@ -489,27 +486,12 @@ type FitOptions = { blockGasLimit?: bigint | number; safetyFactor?: number; sche
  * `planPublish` AND by every executor, so a plan handed in from elsewhere cannot skip it.
  */
 export function assertPlanFits(
-  plan: Pick<TxPlan, "chunksToWrite"> & Partial<Pick<TxPlan, "chunkNodesToCreate" | "entryNodesToCreate" | "filesToCreate" | "dirsToCreate">>,
+  plan: Parameters<typeof assertContentPlanFits>[0],
   applied: AppliedDraft,
   opts: FitOptions = {},
 ): void {
   void applied;
-  const schedule = opts.schedule ?? LEGACY_GAS_SCHEDULE;
-  const ceiling = resolveSingleCallLimits(opts);
-  for (const n of [...(plan.chunkNodesToCreate ?? []), ...(plan.entryNodesToCreate ?? [])]) {
-    const est = nodeGasEstimate(n, schedule);
-    if (!fitsSingleCall(est, ceiling)) {
-      throw new Error(
-        `a level-${n.level} node needs about ${est.execution + est.state} gas, more than one transaction can use on this network ` +
-          `(${ceiling.maxGas}). Nothing was written.`,
-      );
-    }
-  }
-  for (const c of plan.chunksToWrite) {
-    if (!fitsSingleCall(contentWriteGas(c.input.length, { dataLength: c.size, input: c.input, schedule }), ceiling)) {
-      throw new Error(`a chunk of ${c.input.length} input bytes is more than one transaction can store on this network`);
-    }
-  }
+  assertContentPlanFits(plan, opts);
 }
 
 // ─── Publish executor (delta-only) ─────────────────────────────────────────
