@@ -1,5 +1,23 @@
 # @artblocks/abxfs-cli
 
+## 0.7.0
+
+### Minor Changes
+
+- 4198968: Add `ContentReaderV2` (`ContentReader`'s interface and, for content in ABX FS's own backends, its results and revert data, usually for a fraction of the gas) to the SDK and CLI: `ContractAddresses.contentReaderV2`, which `readNativeFile`, `readNativePath` and `readNativeFileRange` now use whenever the address book names it, else `contentReader` as before; `nativeContentReader(addresses)` names the reader they call. No chain lists `contentReaderV2` until a deployment there is verified, so no read changes until then. The CLI accepts a `contentReaderV2` address in config, and `abxfs dev --companion` deploys it locally.
+- a7ce09d: Add `abxfs update --embedded`: publish a full replacement or `--overlay` to an existing project with your ABX creator wallet, on the same networks as `upload --embedded`. The org is resolved through its factory generation, the wallet's ownership of the project is checked before any paid write, dry runs never open a signer, and the wallet session is released when the command ends.
+
+### Patch Changes
+
+- f9b3329: Detect state gas from the marginal cost of storing contract code so a rollup's fixed posting fee cannot select the wrong gas schedule. Upload and update use the same schedule for previews and writes, including overlay updates.
+  
+  Single-file uploads check that each missing chunk fits the supplied simulation and block limits before sending.
+- Updated dependencies [8fab973]
+- Updated dependencies [4198968]
+- Updated dependencies [f9b3329]
+  - @artblocks/abxfs-sdk@0.7.0
+  - @artblocks/abxfs-pinning@0.1.8
+
 ## 0.6.0
 
 ### Minor Changes
