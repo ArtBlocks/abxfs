@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Address, Hex, PublicClient } from "viem";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   EIP8037_GAS_SCHEDULE,
@@ -317,37 +317,47 @@ describe("single-call limits per schedule", () => {
 
 describe("detectGasSchedule", () => {
   afterEach(() => clearGasScheduleCache());
-  const client = (chainId: number | undefined, estimate: () => Promise<bigint>) =>
-    ({ chain: chainId === undefined ? undefined : { id: chainId }, estimateGas: estimate }) as unknown as PublicClient;
+  const client = (chainId: number | undefined, estimate: (bytes: number) => Promise<bigint>) =>
+    ({
+      chain: chainId === undefined ? undefined : { id: chainId },
+      estimateGas: ({ data }: { data: string }) => estimate((data.length - 2) / 2 - 12),
+    }) as unknown as PublicClient;
 
-  it("reads EIP-8037 off a CREATE2 of one byte (215k there, 54k elsewhere)", async () => {
-    expect((await detectGasSchedule(client(1, async () => 215_293n))).name).toBe("eip8037");
-    expect((await detectGasSchedule(client(8453, async () => 54_299n))).name).toBe("legacy");
+  it("measures code deposit, even with a large fixed L1 posting charge", async () => {
+    expect((await detectGasSchedule(client(1, async (bytes) => BigInt(210_580 + bytes * 1_559)))).name).toBe("eip8037");
+    expect((await detectGasSchedule(client(46630, async (bytes) => BigInt(184_102 + bytes * 219)))).name).toBe("legacy");
   });
 
-  it("asks once per chain", async () => {
+  it("shares a pair of estimates across concurrent and later calls", async () => {
     let calls = 0;
-    const c = client(11155111, async () => {
+    const c = client(1, async (bytes) => {
       calls++;
-      return 215_293n;
+      return BigInt(53_958 + bytes * 219);
     });
+    await Promise.all([detectGasSchedule(c), detectGasSchedule(c)]);
     await detectGasSchedule(c);
-    await detectGasSchedule(c);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
   });
 
-  it("falls back to what the chain is known to run when the node cannot answer, without caching the failure", async () => {
-    let fail = true;
-    const c = client(11155111, async () => {
-      if (fail) throw new Error("rpc down");
-      return 54_299n;
-    });
-    expect((await detectGasSchedule(c)).name).toBe("eip8037");
-    fail = false;
-    expect((await detectGasSchedule(c)).name).toBe("legacy");
-    expect((await detectGasSchedule(client(undefined, async () => Promise.reject(new Error("x"))))).name).toBe("legacy");
+  it("keeps the confirmed state-gas schedule without probing", async () => {
+    const estimate = vi.fn(async () => 53_958n);
+    expect((await detectGasSchedule(client(11155111, estimate))).name).toBe("eip8037");
+    expect(estimate).not.toHaveBeenCalled();
     expect(gasScheduleForChain(11155111).name).toBe("eip8037");
     expect(gasScheduleForChain(8453).name).toBe("legacy");
+  });
+
+  it("tries again after an unavailable or inconclusive probe", async () => {
+    let attempt = 0;
+    const c = client(8453, async (bytes) => {
+      if (attempt === 0) throw new Error("rpc down");
+      return attempt === 1 ? 21_000n : BigInt(210_580 + bytes * 1_559);
+    });
+    expect((await detectGasSchedule(c)).name).toBe("legacy");
+    attempt++;
+    expect((await detectGasSchedule(c)).name).toBe("legacy");
+    attempt++;
+    expect((await detectGasSchedule(c)).name).toBe("eip8037");
   });
 });
 

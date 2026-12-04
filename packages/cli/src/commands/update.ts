@@ -5,7 +5,7 @@ import kleur from "kleur";
 
 import {
   autoRegisterNodeCodecs,
-  gasScheduleForChain,
+  detectGasSchedule,
   ProjectKind,
   PresentationStatus,
   projectKindName,
@@ -136,6 +136,8 @@ export function updateCommand(): Command {
         }
 
         // An upper bound: the update writes only what is not on chain yet, which is usually far less.
+        const gasSchedule = await detectGasSchedule(client.publicClient);
+        const gas = { gasSchedule, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}) };
         const summary = await summarizeUpload({
           addresses: client.addresses,
           files: Array.isArray(newContent) ? newContent : [newContent],
@@ -143,12 +145,12 @@ export function updateCommand(): Command {
           codec,
           fastLz,
           maxBundleGas,
-          gasSchedule: gasScheduleForChain(chain.chainId),
+          gasSchedule,
         });
         if (opts.overlay && !Array.isArray(newContent)) throw new Error("--overlay requires a directory project; file projects use a single replacement");
         const ops: DraftOp[] = Array.isArray(newContent) ? newContent.map(file => ({ kind: "add", ...file })) : [];
         const overlay = opts.overlay ? await client.planUpdate({ baseRootCid: existingRootCid, ops,
-          tag: opts.tag, opts: { codec, fastLz, emptyDirectories, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}) } }) : undefined;
+          tag: opts.tag, opts: { codec, fastLz, emptyDirectories, ...gas } }) : undefined;
         const preflight = overlay ? { rootCid: overlay.applied.newRootCid }
           : Array.isArray(newContent) ? await client.planUpload(newContent, { codec, fastLz, emptyDirectories })
             : await client.uploadFile(newContent, { codec, fastLz, dryRun: true });
@@ -191,7 +193,7 @@ export function updateCommand(): Command {
         if (!ok) { report({ outcome: "cancelled" }); return; }
 
         const runOptions = {
-          codec, fastLz, emptyDirectories, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}),
+          codec, fastLz, emptyDirectories, ...gas,
           onBundleSent: (info: { callCount: number; estimatedGas: number; txHash: string }) =>
             console.log(kleur.gray("·"), `bundled ${info.callCount} call${info.callCount === 1 ? "" : "s"}`, kleur.gray(`(~${info.estimatedGas.toLocaleString()} gas)`), kleur.gray(txHash(info.txHash))),
         };

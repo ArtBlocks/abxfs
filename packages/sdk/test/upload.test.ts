@@ -4,6 +4,7 @@ import { keccak256, toBytes, type Address, type Hex } from "viem";
 import { AbxfsClient } from "../src/abxfs.js";
 import { CODEC_BROTLI, CODEC_GZIP, CODEC_NONE, autoRegisterNodeCodecs } from "../src/compression.js";
 import { ZERO_HASH } from "../src/cid.js";
+import { EIP8037_GAS_SCHEDULE } from "../src/gas-schedule.js";
 import { packChunkTree, packDirectory, packFile } from "../src/nodes.js";
 import { chunkStoreAbi, directoryStoreAbi, fileStoreAbi } from "../src/abi.js";
 import { planUpload } from "../src/upload.js";
@@ -87,6 +88,18 @@ async function recordOf(id: AbxfsCid): Promise<{ backend: Address; size: number;
 }
 
 describe("AbxfsClient upload/read", () => {
+  it("refuses a missing file chunk that exceeds the simulation cap before any transaction", async () => {
+    const file = { path: "large.bin", bytes: noise(22_000), mimeType: "application/octet-stream" };
+    const sent: string[] = [];
+    await expect(client.uploadFile(file, {
+      fastLz: false,
+      gasSchedule: EIP8037_GAS_SCHEDULE,
+      simulationGasCap: 5_000_000,
+      onBundleSent: ({ txHash }) => sent.push(txHash),
+    })).rejects.toThrow(/chunk of .* more than one transaction can store/);
+    expect(sent).toEqual([]);
+  });
+
   it("plans with matching root CID (no chain calls)", async () => {
     // Offline: the backends come from the address book; chunk ids are bound to them.
     const plan = await planUpload(files(), { addresses: harness.addresses });
