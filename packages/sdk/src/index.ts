@@ -43,6 +43,7 @@ export * from "./presentation.js";
 export * from "./presentation-plan.js";
 export * from "./retired.js";
 export * from "./content-host.js";
+export * from "./ens.js";
 export * from "./url-safety.js";
 export * from "./address-safety.js";
 export * from "./project.js";

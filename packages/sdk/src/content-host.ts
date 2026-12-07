@@ -26,6 +26,11 @@
  *
  * Tags are not addressable by host (a tag may contain characters a hostname cannot); a tag's content is
  * reachable at the version it points to.
+ *
+ * A gateway may also serve ENS short links, `https://<label>.<content domain>/` for `<label>.eth` (`ens.ts`). That form
+ * is opt-in (`{ ens: true }`) and parsed LAST: a label shaped like a project or a root is always that, never a name.
+ * It is the one host that names no chain: the gateway reads the name on the ENS chain it was configured with, and the
+ * name's `io.abx.fs` record names the project's chain.
  */
 import type { Address } from "viem";
 
@@ -43,6 +48,14 @@ export type ParsedContentLabel =
   | { kind: "project"; chainId: number; org: Address; tokenId: bigint; version?: number }
   | { kind: "root"; chainId: number; rootCid: AbxfsCid };
 
+/** An ENS short link: `name` is `<label>.eth`. Only when parsing with `{ ens: true }`. */
+export type ParsedEnsLabel = { kind: "ens"; name: string };
+
+export interface ContentHostOptions {
+  /** Also parse ENS short links (`<label>.<content domain>` for `<label>.eth`). Off unless asked for. */
+  ens?: boolean;
+}
+
 const MAX_CHAIN_DIGITS = 10;
 const MAX_ID_DIGITS = 10;
 
@@ -53,6 +66,33 @@ const PROJECT_LABEL = new RegExp(
   `^([1-9][0-9]{0,${MAX_CHAIN_DIGITS - 1}})-([0-9a-f]{40})-(0|[1-9][0-9]{0,${MAX_ID_DIGITS - 1}})(?:-v([1-9][0-9]{0,8}))?$`,
 );
 const ROOT_LABEL = new RegExp(`^([1-9][0-9]{0,${MAX_CHAIN_DIGITS - 1}})-([a-z2-7]{52})$`);
+/**
+ * A `.eth` label that is also one hostname label: letters, digits and hyphens, no hyphen at either end. ENSIP-15
+ * normalizes such a label to itself, except one with `--` as its 3rd and 4th characters (`xn--…`), which it refuses.
+ */
+const ENS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** The `.eth` name a short-link label stands for, or null when the label cannot be one. */
+export function ensNameForLabel(label: string): string | null {
+  if (!ENS_LABEL.test(label) || label.slice(2, 4) === "--") return null;
+  if (PROJECT_LABEL.test(label) || ROOT_LABEL.test(label)) return null;
+  return `${label}.eth`;
+}
+
+/**
+ * The short-link label for an ENS name: `heylinds` for `heylinds.eth`. Throws for a name that has no short link: a
+ * subname, another TLD, anything outside `a-z0-9-` (a gateway never serves it), or one shaped like a project or root.
+ */
+export function ensContentLabel(name: string): string {
+  const m = /^([^.]+)\.eth$/.exec(name);
+  if (!m || ensNameForLabel(m[1]!) === null) {
+    throw new Error(
+      `${JSON.stringify(name)} has no short link: only <label>.eth names whose label is lowercase letters, digits and hyphens ` +
+        "(no hyphen at either end, no '--' as the 3rd and 4th characters) are served",
+    );
+  }
+  return m[1]!;
+}
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -125,9 +165,21 @@ export function rootContentLabel(chainId: number, rootCid: AbxfsCid): string {
   return `${chainId}-${base32Encode(bytes)}`;
 }
 
-/** Parse one DNS label. `null` for anything that is not the canonical spelling of a project or root. */
-export function parseContentLabel(label: string): ParsedContentLabel | null {
+/**
+ * Parse one DNS label. `null` for anything that is not the canonical spelling of a project or root, or (with
+ * `{ ens: true }`) of an ENS short link.
+ */
+export function parseContentLabel(label: string, options?: ContentHostOptions & { ens?: false }): ParsedContentLabel | null;
+export function parseContentLabel(label: string, options: ContentHostOptions): ParsedContentLabel | ParsedEnsLabel | null;
+export function parseContentLabel(label: string, options: ContentHostOptions = {}): ParsedContentLabel | ParsedEnsLabel | null {
   if (label.length > MAX_LABEL) return null;
+  const parsed = parseAddressLabel(label);
+  if (parsed || !options.ens) return parsed;
+  const name = ensNameForLabel(label);
+  return name ? { kind: "ens", name } : null;
+}
+
+function parseAddressLabel(label: string): ParsedContentLabel | null {
   const m = PROJECT_LABEL.exec(label);
   if (m) {
     const chainId = Number(m[1]);
@@ -164,7 +216,21 @@ export function parseContentLabel(label: string): ParsedContentLabel | null {
  * domain return `null`. Hostnames are case-insensitive on the wire, so the host is lowercased first: an
  * uppercase spelling parses as the same project, and only the canonical label (in lowercase) is ever built.
  */
-export function parseContentHost(host: string | null | undefined, baseHost: string): ParsedContentLabel | null {
+export function parseContentHost(
+  host: string | null | undefined,
+  baseHost: string,
+  options?: ContentHostOptions & { ens?: false },
+): ParsedContentLabel | null;
+export function parseContentHost(
+  host: string | null | undefined,
+  baseHost: string,
+  options: ContentHostOptions,
+): ParsedContentLabel | ParsedEnsLabel | null;
+export function parseContentHost(
+  host: string | null | undefined,
+  baseHost: string,
+  options: ContentHostOptions = {},
+): ParsedContentLabel | ParsedEnsLabel | null {
   if (!host) return null;
   const h = host.toLowerCase();
   const base = baseHost.toLowerCase();
@@ -172,7 +238,7 @@ export function parseContentHost(host: string | null | undefined, baseHost: stri
   if (!h.endsWith(suffix)) return null;
   const label = h.slice(0, h.length - suffix.length);
   if (label.length === 0 || label.includes(".")) return null;
-  return parseContentLabel(label);
+  return parseContentLabel(label, options);
 }
 
 /** A DNS name (labels of letters, digits, hyphens; no trailing dot) with an optional port. Nothing else may follow `<label>.`. */
@@ -183,12 +249,17 @@ export function isValidBaseHost(baseHost: string): boolean {
 
 /** `https://<label>.<base>` (no trailing slash). `scheme` defaults to https; `http` is for local dev only. */
 export function contentOrigin(
-  target: ContentProject | { chainId: number; rootCid: AbxfsCid },
+  target: ContentProject | { chainId: number; rootCid: AbxfsCid } | { ensName: string },
   baseHost: string,
   scheme: "https" | "http" = "https",
 ): string {
   if (scheme !== "https" && scheme !== "http") throw new Error(`content scheme must be https or http, got ${String(scheme)}`);
   if (!isValidBaseHost(baseHost)) throw new Error(`not a valid content host: ${JSON.stringify(baseHost)}`);
-  const label = "rootCid" in target ? rootContentLabel(target.chainId, target.rootCid) : contentLabel(target);
+  const label =
+    "ensName" in target
+      ? ensContentLabel(target.ensName)
+      : "rootCid" in target
+        ? rootContentLabel(target.chainId, target.rootCid)
+        : contentLabel(target);
   return `${scheme}://${label}.${baseHost}`;
 }

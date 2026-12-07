@@ -7,9 +7,10 @@
  *
  * What a request ADDRESSES is derived exactly once, strictly (`addressing.ts` for path layouts,
  * `parseContentHost` from the SDK for per-project hosts), and the filter's subjects come from that
- * same result. There is no second parser to disagree with it.
+ * same result. There is no second parser to disagree with it. An ENS short link's project comes from its record,
+ * parsed by the SDK's `parseEnsProjectRecord` alone.
  */
-import { parseContentHost, registerWebCodecs } from "@artblocks/abxfs-sdk";
+import { contentLabel, parseContentHost, registerWebCodecs } from "@artblocks/abxfs-sdk";
 
 import {
   parseGatewayPath,
@@ -20,8 +21,8 @@ import {
 } from "./addressing.js";
 import { GatewayError } from "./errors.js";
 import { servedType } from "./mime.js";
-import { cacheControlFor, locate, resolveRoot, serveContent, type Located, type RangeSpec } from "./resolve.js";
-import { rootSubject, subjectsForAddressing } from "./subjects.js";
+import { cacheControlFor, locate, resolveEnsLink, resolveRoot, serveContent, type Located, type RangeSpec } from "./resolve.js";
+import { ensSubject, rootSubject, subjectsForAddressing } from "./subjects.js";
 import type { Filter, FilterDecision, GatewayChain, GatewayOptions } from "./types.js";
 
 /** Most bytes one served file may be (stored, and inflated). */
@@ -48,6 +49,17 @@ interface Target {
   pathname: string;
 }
 
+/** An ENS short link: where it redirects is only known once the name's record is read. */
+interface EnsTarget {
+  ens: string;
+}
+
+/**
+ * Seconds a shared cache may hold a short link's redirect, and a browser not at all: a repointed or cleared record
+ * reaches visitors as fast as the gateway's own record cache lets it (`resolveEnsLink`, 30 s).
+ */
+export const ENS_REDIRECT_TTL = 30;
+
 export function createGateway(options: GatewayOptions): GatewayHandler {
   // gzip arrives through the platform's Compression Streams API. Without this the gateway cannot
   // inflate a gzip-stored file at all: `readFile` looks up a registered decompressor by id.
@@ -62,6 +74,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   }
 
   const baseHost = options.hostMode ? normalizeBaseHost(options.hostMode.baseHost) : null;
+  const ensChainId = options.hostMode?.ens?.chainId;
   const basePath = normalizeBase(options.pathMode?.basePath ?? "/g");
   const fixedProject = options.project ? normalizeProject(options.project) : null;
   const lookup =
@@ -72,6 +85,12 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   if (fixedProject && Array.isArray(options.chains) && !lookup(fixedProject.chainId)) {
     throw new Error(`createGateway: the project is on chain ${fixedProject.chainId}, which is not among the chains this gateway serves`);
   }
+  if (ensChainId !== undefined) {
+    if (!Number.isSafeInteger(ensChainId) || ensChainId < 1) throw new Error(`createGateway: invalid hostMode.ens.chainId: ${ensChainId}`);
+    if (Array.isArray(options.chains) && !lookup(ensChainId)) {
+      throw new Error(`createGateway: hostMode.ens reads names on chain ${ensChainId}, which is not among the chains this gateway serves`);
+    }
+  }
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const notFoundTtl = options.notFoundTtl ?? DEFAULT_NOT_FOUND_TTL;
   if (options.rootMaxAge !== undefined && !(Number.isSafeInteger(options.rootMaxAge) && options.rootMaxAge >= 0)) {
@@ -80,12 +99,13 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const logError = options.onError ?? ((detail: string) => console.error(`[gateway] ${detail}`));
   /** Work out what a request addresses. Pure: no filter, no chain. */
-  function target(request: Request, url: URL): Target {
+  function target(request: Request, url: URL): Target | EnsTarget {
     const { segments } = splitPathname(url.pathname);
 
     if (baseHost) {
-      const parsed = parseContentHost(requestHost(request, url), baseHost);
+      const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined });
       if (!parsed) throw new GatewayError("not found", 404);
+      if (parsed.kind === "ens") return { ens: parsed.name };
       const subpath = parseSubpath(segments);
       if (parsed.kind === "root") {
         return { chainId: parsed.chainId, addressing: { kind: "cid", rootCid: parsed.rootCid }, subpath, pathname: url.pathname };
@@ -118,6 +138,43 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
     return refusal(options.refusalMessage ?? DEFAULT_REFUSAL, options.refusalHeaders);
   }
 
+  /**
+   * An ENS short link answers with a temporary redirect to the project's own host, never with the project: the
+   * name's owner can repoint it, and a project served on the alias would leave its storage there for the next one.
+   * The path and query carry over. The scheme is left to the browser (`//host/…`), so it stays what it arrived on.
+   */
+  async function ensRedirect(name: string, url: URL, request: Request): Promise<Response> {
+    const ensChain = lookup(ensChainId!);
+    if (!ensChain) throw new GatewayError(`ENS chain ${ensChainId} is not served by this gateway`, 500);
+    const linked = await resolveEnsLink(ensChain, name);
+    const addressing: Addressing = { kind: "latest", org: linked.org, tokenId: linked.tokenId };
+    // The name and where it points, together: an allowlist of orgs or projects judges the project, and a blocked
+    // project is not advertised through any name that points at it. Its own host asks again.
+    const refused = await applyFilter(
+      options.filter,
+      [ensSubject(ensChainId!, name), ...subjectsForAddressing(linked.chainId, addressing)],
+      request,
+    );
+    if (refused) return refused;
+    if (!lookup(linked.chainId)) throw new GatewayError(`chain ${linked.chainId} is not served by this gateway`, 404);
+    let label: string;
+    try {
+      label = contentLabel({ chainId: linked.chainId, org: linked.org, tokenId: linked.tokenId });
+    } catch {
+      // A token id past what a project host can spell: no host to send the visitor to.
+      throw new GatewayError("not found", 404);
+    }
+    const path = url.pathname.replace(/\\/g, "%5C").replace(/[\r\n]/g, "");
+    const query = url.search.replace(/\\/g, "%5C").replace(/[\r\n]/g, "");
+    return new Response(null, {
+      status: 307,
+      headers: {
+        location: `//${label}.${baseHost}${path}${query}`,
+        "cache-control": `public, max-age=0, s-maxage=${ENS_REDIRECT_TTL}`,
+      },
+    });
+  }
+
   async function handle(request: Request): Promise<Response> {
     const method = request.method.toUpperCase();
     if (method !== "GET" && method !== "HEAD") {
@@ -126,11 +183,13 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
 
     try {
       const url = new URL(request.url);
-      const t = target(request, url);
+      const parsed = target(request, url);
+      if ("ens" in parsed) return await ensRedirect(parsed.ens, url, request);
+      const t = parsed;
       const subjects = subjectsForAddressing(t.chainId, t.addressing);
 
-      // Refuse before reading anything. The subjects come from the parse alone, so this costs no RPC
-      // call and a refused request never touches the chain.
+      // Refuse before reading anything. The subjects come from the parse alone, so this costs no content read and a
+      // refused request never touches the project.
       const refused = await applyFilter(options.filter, subjects, request);
       if (refused) return refused;
 

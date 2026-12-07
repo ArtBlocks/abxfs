@@ -1,0 +1,92 @@
+/**
+ * `abxfs ens show`: what a name's io.abx.fs record says, and which names have a short link at all.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const ORG = "0x00000000000000000000000000000000000000a1";
+const state = vi.hoisted(() => ({
+  record: null as string | null,
+  reads: 0,
+  ens: true,
+}));
+
+vi.mock("../src/client.js", async () => {
+  const { mockClient } = await import("./helpers/mock-client.js");
+  const make = () => {
+    const c = mockClient({});
+    return {
+      ...c,
+      publicClient: {
+        ...c.publicClient,
+        get chain() {
+          return state.ens ? { id: 1, contracts: { ensUniversalResolver: { address: "0x00000000000000000000000000000000000000e5" } } } : { id: 84532, contracts: {} };
+        },
+      },
+    };
+  };
+  return { createClient: make, createOrgClient: async () => make() };
+});
+
+vi.mock("@artblocks/abxfs-sdk", async (orig) => {
+  const real = await orig<typeof import("@artblocks/abxfs-sdk")>();
+  return {
+    ...real,
+    readEnsProjectRecord: async () => {
+      state.reads++;
+      return state.record;
+    },
+  };
+});
+
+import { ensCommand } from "../src/commands/ens.js";
+
+const ens = (args: string[]) => ensCommand().parseAsync(args, { from: "user" });
+const show = (name: string) => ens(["show", name, "--ens-chain", "ethereum"]);
+const logged = () => vi.mocked(console.log).mock.calls.map((c) => c.join(" ")).join("\n");
+const saved = { ...process.env };
+
+beforeEach(() => {
+  state.record = null;
+  state.reads = 0;
+  state.ens = true;
+  process.env["ABXFS_CONFIG"] = "/nonexistent.json";
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  process.env = { ...saved };
+  vi.restoreAllMocks();
+});
+
+describe("abxfs ens show", () => {
+  it("prints the project a record names, and the short link", async () => {
+    state.record = `eip155:8453/erc721:${ORG}/0`;
+    await show("HeyLinds.eth");
+    expect(logged()).toMatch(new RegExp(`#0 in org ${ORG}`));
+    expect(logged()).toContain("https://heylinds.<content domain>/");
+  });
+
+  it("says when the record is not a project, and when there is none (and how to set one)", async () => {
+    state.record = "\u001b[31mhttps://example.com";
+    await show("heylinds.eth");
+    expect(logged()).toMatch(/not a project/);
+    expect(logged()).not.toContain("\u001b[31m");
+    state.record = null;
+    await show("heylinds.eth");
+    expect(logged()).toMatch(/links to nothing/);
+    expect(logged()).toMatch(/ENS app/);
+  });
+
+  it("refuses a name that has no short link, before reading anything", async () => {
+    for (const name of ["sub.heylinds.eth", "heylinds.xyz", "café.eth", "ab--c.eth"]) {
+      await expect(show(name), name).rejects.toThrow(/has no short link|not a valid ENS name/);
+    }
+    expect(state.reads).toBe(0);
+  });
+
+  it("refuses an --ens-chain with no ENS deployment", async () => {
+    state.ens = false;
+    await expect(show("heylinds.eth")).rejects.toThrow(/has no ENS deployment/);
+    expect(state.reads).toBe(0);
+  });
+});
