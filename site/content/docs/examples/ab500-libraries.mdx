@@ -124,6 +124,14 @@ the [CLI](/docs/reference/cli#orgs)), and an org's address follows from its salt
 alone, so it is the same on all five chains of the first upload. Publishing the
 project uploaded nothing again: the content was already stored.
 
+On 2026-12-03 the project gained a version 2: the same 13 files plus
+`cannon-es-0.20.0.js`, a build Art Blocks' registry stored on chain that sits
+beyond the AB500 set. Its root is
+`0xf019ddd3add3384d0ee7b4996eb1906fd7b279490dde8074ddb728d417ec3dac`. Every file was
+already stored, so on each chain two transactions stored the new directory and one
+call from the project's owner published it. The 13 entries are unchanged, and
+version 1 stays in the project's history.
+
 Its files are live at
 `https://fs.abx.io/g/p/<chainId>/0x2380ecc56b74eccb52f6aeac7590024c9e7fe8fe/0/latest/`,
 and each file by its own content address on any of the six chains.

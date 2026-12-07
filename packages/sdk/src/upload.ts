@@ -11,6 +11,7 @@ import type { Address, Hex, PublicClient, WalletClient } from "viem";
 import { uploadContent } from "./draft.js";
 import { ZERO_HASH } from "./cid.js";
 import {
+  assertContentPlanFits,
   buildContentStages,
   probeContentPlan,
   runContentStages,
@@ -236,6 +237,7 @@ async function writePlanned(
   for (const d of directories) assertDirectoryFits(d.path, d.entries, ceiling, schedule);
 
   const plan = await probeContentPlan(clients.publicClient, addresses, files, directories);
+  assertContentPlanFits(plan, limitOpts);
   const limits = resolveBundleLimits({ ...limitOpts, bundleGasBudget: opts.maxBundleGas ?? 12_000_000 });
   await runContentStages(
     { publicClient: clients.publicClient, walletClient: clients.walletClient },

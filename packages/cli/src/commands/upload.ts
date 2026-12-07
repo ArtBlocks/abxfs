@@ -10,7 +10,7 @@ import {
   autoRegisterNodeCodecs,
   codecName,
   defaultOrgName,
-  gasScheduleForChain,
+  detectGasSchedule,
   assertValidPublishInputs,
   orgGenerations,
   PresentationSelection,
@@ -30,7 +30,7 @@ import {
 import { parsePresentationMethod } from "./presentation.js";
 import { parsePositiveInt, parseTokenId } from "../args.js";
 import { createClient } from "../client.js";
-import { creatorUploadWallet } from "../creator-wallet.js";
+import { creatorWriteWallet } from "../creator-wallet.js";
 import { FASTLZ_HELP, resolveContentOptions } from "../codec.js";
 import { loadConfig, requireOrg, resolveChain, resolveOrg, type ChainConfig } from "../config.js";
 import { assertNotSymlink, scanDirectoryReport } from "../fsscan.js";
@@ -135,12 +135,11 @@ export function uploadCommand(): Command {
       // Keep recovery on the selected network even when it came from env/config defaults.
       const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined)
         ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-      const creator = !opts.dryRun && opts.embedded ? await creatorUploadWallet(chain) : undefined;
+      const creator = !opts.dryRun && opts.embedded ? await creatorWriteWallet(chain) : undefined;
       const client = creator?.client ?? createClient(chain, { write: !opts.dryRun });
 
       const { codec, fastLz } = resolveContentOptions(chain, opts);
       const maxBundleGas = maxBundleGasFlag ?? chain.defaultBundleGasBudget;
-      const gas = maxBundleGas !== undefined ? { maxBundleGas } : {};
       const kind = resolveKind(path, requestedKind, opts.kind);
 
       // The content, read and checked (symlinks, hidden files, secrets) before anything else happens.
@@ -171,6 +170,8 @@ export function uploadCommand(): Command {
       const preflight = file
         ? await client.uploadFile(file, { codec, fastLz, dryRun: true })
         : await client.planUpload(files, { codec, fastLz, emptyDirectories });
+      const gasSchedule = await detectGasSchedule(client.publicClient);
+      const gas = { gasSchedule, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}) };
       const summary = await summarizeUpload({
         addresses: client.addresses,
         files,
@@ -178,7 +179,7 @@ export function uploadCommand(): Command {
         codec,
         fastLz,
         maxBundleGas,
-        gasSchedule: gasScheduleForChain(chain.chainId),
+        gasSchedule,
       });
 
       if (opts.dryRun) {

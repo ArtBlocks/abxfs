@@ -1,11 +1,12 @@
 import { lstatSync } from "node:fs";
 
+import { CreatorSponsorshipBudgetError } from "@artblocks/abx-creator-wallet";
 import { Command } from "commander";
 import kleur from "kleur";
 
 import {
   autoRegisterNodeCodecs,
-  gasScheduleForChain,
+  detectGasSchedule,
   ProjectKind,
   PresentationStatus,
   projectKindName,
@@ -29,6 +30,8 @@ import { ALLOW_PUBLIC_HELP, collectAllowPublic, UploadPresentationError } from "
 import { parsePresentationMethod } from "./presentation.js";
 import { publicationPresentation } from "../publication-presentation.js";
 import { jsonAction } from "../json-action.js";
+import { creatorWriteWallet } from "../creator-wallet.js";
+import { PendingWriteError } from "../recover.js";
 
 export function updateCommand(): Command {
   return new Command("update")
@@ -51,6 +54,7 @@ export function updateCommand(): Command {
     .option("--presentation <method>", "explicit presentation choice: auto|chain-gateway|embedded|ipfs (omitted preserves saved method)")
     .option("--presentation-path <path>", "explicit presentation entrypoint (omitted preserves saved source/path)")
     .option("--overlay", "add/replace the supplied directory files; preserve omitted paths through SDK draft operations")
+    .option("--embedded", "use your ABX creator wallet with eligible sponsored gas on Base, Arbitrum, or their Sepolia testnets")
     .option("--json", "one structured result; progress is printed to stderr")
     .option("--dry-run", "plan the update without a signer or transactions")
     .option("--yes", "send without asking (the plan is still printed). Required when there is no terminal to confirm on")
@@ -72,6 +76,7 @@ export function updateCommand(): Command {
           presentation?: string;
           presentationPath?: string;
           overlay?: boolean;
+          embedded?: boolean;
           json?: boolean;
         },
       ) => jsonAction(opts.json, async (report) => {
@@ -83,7 +88,13 @@ export function updateCommand(): Command {
         const cfg = loadConfig();
         const chain = resolveChain(cfg, opts.chain);
         const org = requireOrg(chain, opts.org);
-        const client = await createOrgClient(chain, { write: !opts.dryRun, org });
+        const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
+        const projectFlags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
+        // A dry run never opens a signer: the creator wallet is only built for a real write, and its
+        // session opens lazily on the first send, after review.
+        await using creator = !opts.dryRun && opts.embedded ? await creatorWriteWallet(chain, "update") : undefined;
+        const client = creator ? await creator.client.resolveOrg(org)
+          : await createOrgClient(chain, { write: !opts.dryRun, org });
         const orgLabel = await describeOrg(client, org);
 
         const project = await client.readProject(tokenId);
@@ -136,6 +147,8 @@ export function updateCommand(): Command {
         }
 
         // An upper bound: the update writes only what is not on chain yet, which is usually far less.
+        const gasSchedule = await detectGasSchedule(client.publicClient);
+        const gas = { gasSchedule, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}) };
         const summary = await summarizeUpload({
           addresses: client.addresses,
           files: Array.isArray(newContent) ? newContent : [newContent],
@@ -143,12 +156,12 @@ export function updateCommand(): Command {
           codec,
           fastLz,
           maxBundleGas,
-          gasSchedule: gasScheduleForChain(chain.chainId),
+          gasSchedule,
         });
         if (opts.overlay && !Array.isArray(newContent)) throw new Error("--overlay requires a directory project; file projects use a single replacement");
         const ops: DraftOp[] = Array.isArray(newContent) ? newContent.map(file => ({ kind: "add", ...file })) : [];
         const overlay = opts.overlay ? await client.planUpdate({ baseRootCid: existingRootCid, ops,
-          tag: opts.tag, opts: { codec, fastLz, emptyDirectories, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}) } }) : undefined;
+          tag: opts.tag, opts: { codec, fastLz, emptyDirectories, ...gas } }) : undefined;
         const preflight = overlay ? { rootCid: overlay.applied.newRootCid }
           : Array.isArray(newContent) ? await client.planUpload(newContent, { codec, fastLz, emptyDirectories })
             : await client.uploadFile(newContent, { codec, fastLz, dryRun: true });
@@ -174,6 +187,9 @@ export function updateCommand(): Command {
           report({ ...result, outcome: "planned" });
           console.log(JSON.stringify(result)); return;
         }
+        // Read only, before anything is paid for: the creator wallet must hold this token in this org, and the
+        // head must still be the one reviewed (publishing is authorized by `ownerOf` alone).
+        if (creator) await client.assertCanPublish(tokenId, { expectedHead: existingRootCid });
         const ok = await confirmWrite(
           client,
           {
@@ -186,25 +202,51 @@ export function updateCommand(): Command {
               `the version: the new root is appended to project #${tokenId}'s history for good`,
             ],
           },
-          { yes: opts.yes },
+          { yes: opts.yes, sponsored: !!creator },
         );
         if (!ok) { report({ outcome: "cancelled" }); return; }
 
+        const contentTransactions: string[] = [];
         const runOptions = {
-          codec, fastLz, emptyDirectories, ...(maxBundleGas !== undefined ? { maxBundleGas } : {}),
-          onBundleSent: (info: { callCount: number; estimatedGas: number; txHash: string }) =>
-            console.log(kleur.gray("·"), `bundled ${info.callCount} call${info.callCount === 1 ? "" : "s"}`, kleur.gray(`(~${info.estimatedGas.toLocaleString()} gas)`), kleur.gray(txHash(info.txHash))),
+          codec, fastLz, emptyDirectories, ...gas,
+          onBundleSent: (info: { callCount: number; estimatedGas: number; txHash: string }) => {
+            if (creator) {
+              // SponsoredSession.send returns only after the receipt confirms.
+              contentTransactions.push(info.txHash);
+              report({ phase: "storing-content", contentTransactions });
+            }
+            console.log(kleur.gray("·"), `bundled ${info.callCount} call${info.callCount === 1 ? "" : "s"}`, kleur.gray(`(~${info.estimatedGas.toLocaleString()} gas)`), kleur.gray(txHash(info.txHash)));
+          },
         };
-        const drafted = overlay ? await client.publishUpdate({ tokenId, baseRootCid: existingRootCid, ops, applied: overlay.applied,
-          ...(opts.tag ? { tag: opts.tag } : {}), opts: runOptions }) : undefined;
-        const result = drafted ? { ...drafted, txHash: drafted.publishTxHash } : await client.update({
-          project: { collection: org, hook },
-          tokenId,
-          existingRootCid,
-          newContent,
-          ...(opts.tag ? { tag: opts.tag } : {}),
-          opts: runOptions,
-        });
+        let result;
+        try {
+          const drafted = overlay ? await client.publishUpdate({ tokenId, baseRootCid: existingRootCid, ops, applied: overlay.applied,
+            ...(opts.tag ? { tag: opts.tag } : {}), opts: runOptions }) : undefined;
+          result = drafted ? { ...drafted, txHash: drafted.publishTxHash } : await client.update({
+            project: { collection: org, hook },
+            tokenId,
+            existingRootCid,
+            newContent,
+            ...(opts.tag ? { tag: opts.tag } : {}),
+            opts: runOptions,
+          });
+        } catch (cause) {
+          if (!creator) throw cause;
+          if (!(cause instanceof CreatorSponsorshipBudgetError)) {
+            // A lost response may follow a successful send. Inspect the operation and project before any retry.
+            report({ retryPublish: false, recovery: [`abxfs info ${projectFlags}`] });
+            throw cause;
+          }
+          // A refused reservation precedes submission. Confirmed publication and uncertain sends
+          // have distinct errors from the SDK and must never suggest a second publish.
+          report({ phase: "budget-refused", contentTransactions });
+          throw new PendingWriteError(
+            `${cause.message} This update did not publish a version. Confirmed content can be reused. ` +
+            `Check the project head is still ${existingRootCid} before repeating your original update with the same files and options. ` +
+            `The reviewed root was ${preflight.rootCid}.`,
+            `abxfs info ${projectFlags}`,
+          );
+        }
         report({ published: true, outcome: "published", phase: "published", root: result.newRootCid,
           versionNumber: result.versionNumber, publishTxHash: result.txHash, tagTxHash: result.tagTxHash });
         // `client.update` publishes through the shared publish-and-tag path: the version number is
@@ -234,13 +276,11 @@ export function updateCommand(): Command {
             phase = "set-method";
             if (!methodDone) { const hash = await client.setPresentationMethod(tokenId, presentation.method); phases.push({ phase, txHash: hash }); finalPresentationHash = hash; methodDone = true; report({ phases }); }
           } catch (error) {
-            const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-            const flags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
             const target = presentation.target;
             const selection = target.selection === 1 ? `--version ${target.version}` : target.selection === 2 ? `--tag ${shellArg(target.tag)}` : "--latest";
             const method = ["chain-gateway", "embedded", "ipfs"][presentation.method]!;
-            const commands = [ ...(!targetDone ? [`abxfs presentation set-target ${selection} --path ${shellArg(presentation.path)} ${flags}`] : []),
-              ...(!methodDone ? [`abxfs presentation set-method ${method} ${flags}`] : []), `abxfs presentation preview ${flags}` ];
+            const commands = [ ...(!targetDone ? [`abxfs presentation set-target ${selection} --path ${shellArg(presentation.path)} ${projectFlags}`] : []),
+              ...(!methodDone ? [`abxfs presentation set-method ${method} ${projectFlags}`] : []), `abxfs presentation preview ${projectFlags}` ];
             report({ phase, phases, retryPublish: false });
             throw new UploadPresentationError({ org, tokenId, root: result.newRootCid, chainId: chain.chainId, phase }, commands.join(" && "), error);
           }
@@ -249,13 +289,11 @@ export function updateCommand(): Command {
           const completeMetadata = await client.verifyPresentationTokenUri(tokenId, { afterTransactionHash: finalPresentationHash });
           report({ completeMetadata });
           if (!completeMetadata.ok) {
-            const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined) ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-            const flags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
             report({ outcome: "published_warning", warning: redact(completeMetadata.reason), retryPublish: false,
-              recovery: [`abxfs presentation preview ${flags}`, `abxfs presentation set-method chain-gateway ${flags}`] });
+              recovery: [`abxfs presentation preview ${projectFlags}`, `abxfs presentation set-method chain-gateway ${projectFlags}`] });
             console.warn(kleur.yellow("!"), `Published successfully; ${redact(completeMetadata.reason)}. Do not rerun update.`);
-            console.warn(`Inspect: abxfs presentation preview ${flags}`);
-            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${flags}`);
+            console.warn(`Inspect: abxfs presentation preview ${projectFlags}`);
+            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${projectFlags}`);
           }
         }
         await printProjectLinks(client, tokenId);
@@ -270,14 +308,11 @@ export function updateCommand(): Command {
             warning = `could not preview presentation: ${redact(error instanceof Error ? error.message.split("\n")[0]! : String(error))}`;
           }
           if (warning) {
-            const chainName = opts.chain ?? (process.env["ABXFS_CHAIN"]?.trim() || undefined)
-              ?? cfg.defaultChain ?? Object.keys(cfg.chains)[0]!;
-            const flags = `--project-id ${tokenId} --org ${org} --chain ${shellArg(chainName)}`;
             report({ outcome: "published_warning", warning, retryPublish: false,
-              recovery: [`abxfs presentation preview ${flags}`, `abxfs presentation set-method chain-gateway ${flags}`] });
+              recovery: [`abxfs presentation preview ${projectFlags}`, `abxfs presentation set-method chain-gateway ${projectFlags}`] });
             console.warn(kleur.yellow("!"), safe(`Published successfully, but ${warning}. The existing presentation method is preserved; do not rerun update.`));
-            console.warn(`Inspect: abxfs presentation preview ${flags}`);
-            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${flags}`);
+            console.warn(`Inspect: abxfs presentation preview ${projectFlags}`);
+            console.warn(`Review a gateway method change if needed: abxfs presentation set-method chain-gateway ${projectFlags}`);
           }
         }
       }),

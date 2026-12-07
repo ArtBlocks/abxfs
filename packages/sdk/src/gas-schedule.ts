@@ -24,7 +24,7 @@
  * Sepolia backends tried. So a bundle's total is kept under {@link DEFAULT_SIMULATION_GAS_CAP} unless the caller
  * knows its node allows more.
  */
-import type { Address, PublicClient } from "viem";
+import type { Address, Hex, PublicClient } from "viem";
 
 export interface GasSchedule {
   /** `"legacy"` (one gas dimension) or `"eip8037"` (state gas is its own dimension). */
@@ -107,41 +107,55 @@ export function gasScheduleForChain(chainId: number | undefined): GasSchedule {
   return (chainId !== undefined ? KNOWN_SCHEDULES[chainId] : undefined) ?? LEGACY_GAS_SCHEDULE;
 }
 
-/** The keyless CREATE2 deployer, present on every chain ABX FS deploys to: the schedule probe asks it to deploy. */
-const CREATE2_DEPLOYER: Address = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
+const PROBE_ACCOUNT: Address = "0x000000000000000000000000000000000000dEaD";
+const PROBE_BYTES = 1_000;
+const detected = new Map<number, Promise<GasSchedule>>();
+
+function createProbe(bytes: number): Hex {
+  return `0x61${bytes.toString(16).padStart(4, "0")}80600c6000396000f3${"01".repeat(bytes)}`;
+}
+
+async function probeGasSchedule(publicClient: PublicClient): Promise<GasSchedule | undefined> {
+  let cancelTimeout: (() => void) | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), 5_000);
+    cancelTimeout = () => clearTimeout(timer);
+  });
+  const estimate = async (bytes: number) => publicClient.estimateGas({ account: PROBE_ACCOUNT, data: createProbe(bytes) });
+  try {
+    const gas = await Promise.race([Promise.all([estimate(0), estimate(PROBE_BYTES)]), timeout]);
+    if (!gas) return undefined;
+    // A rollup's fixed L1 posting charge may exceed the CREATE charge itself. The repeated-byte
+    // payload compresses down, so the difference isolates the cost of depositing runtime code.
+    const perByte = (gas[1] - gas[0]) / BigInt(PROBE_BYTES);
+    if (perByte >= 150n && perByte < 400n) return LEGACY_GAS_SCHEDULE;
+    if (perByte >= 1_200n && perByte < 2_500n) return EIP8037_GAS_SCHEDULE;
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    cancelTimeout?.();
+  }
+}
 
 /**
- * Above this, a CREATE2 of one byte of code is priced under EIP-8037. Measured 2026-10-29: 54,299 on every legacy chain
- * (Ethereum, Base, Arbitrum and their testnets), 215,293 on Sepolia.
- */
-const EIP8037_PROBE_THRESHOLD = 120_000;
-
-const detected = new Map<string, Promise<GasSchedule>>();
-
-/**
- * Ask the node which schedule it runs: `eth_estimateGas` of deploying one byte of code through the keyless CREATE2
- * deployer (a random salt, so no earlier deployment collides). Nothing is sent. Cached per chain for the process. Falls
- * back to {@link gasScheduleForChain} when the node cannot answer (no deployer, a mocked client, an RPC error).
+ * Keep confirmed state-gas chains on their known schedule. On other chains, measure the marginal
+ * code-deposit cost with two read-only CREATE estimates. Share in-flight and successful probes per
+ * chain, and retry on a later call if the answer was unavailable or inconclusive.
  */
 export function detectGasSchedule(publicClient: PublicClient): Promise<GasSchedule> {
   const chainId = publicClient.chain?.id;
-  const key = chainId !== undefined ? String(chainId) : "";
-  const cached = key ? detected.get(key) : undefined;
+  const known = gasScheduleForChain(chainId);
+  if (known.stateGasDimension) return Promise.resolve(known);
+  if (chainId === undefined) return probeGasSchedule(publicClient).then((measured) => measured ?? known);
+  const cached = detected.get(chainId);
   if (cached) return cached;
-  const probe = (async (): Promise<GasSchedule> => {
-    try {
-      const salt = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
-      // Init code: PUSH1 1, PUSH1 0, RETURN — one zero byte of runtime code.
-      const gas = await publicClient.estimateGas({ to: CREATE2_DEPLOYER, data: `0x${salt}60016000f3` });
-      return Number(gas) > EIP8037_PROBE_THRESHOLD ? EIP8037_GAS_SCHEDULE : LEGACY_GAS_SCHEDULE;
-    } catch {
-      // Not cached: a transient failure should not decide the schedule for the rest of the process.
-      if (key) detected.delete(key);
-      return gasScheduleForChain(chainId);
-    }
-  })();
-  if (key) detected.set(key, probe);
-  return probe;
+  const pending = probeGasSchedule(publicClient).then((measured) => {
+    if (!measured && detected.get(chainId) === pending) detected.delete(chainId);
+    return measured ?? known;
+  });
+  detected.set(chainId, pending);
+  return pending;
 }
 
 /** `explicit` when given; otherwise the node's answer ({@link detectGasSchedule}). */
