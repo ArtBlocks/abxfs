@@ -1,5 +1,17 @@
 # @artblocks/abxfs-cli
 
+## 0.8.0
+
+### Minor Changes
+
+- e270d9c: `abxfs ens show <name> --ens-chain <network>`: the project a `.eth` name links to with its `io.abx.fs` text record, and its short link at `<name>.<content domain>`. The record is set in the ENS app; the CLI only reads it.
+
+### Patch Changes
+
+- Updated dependencies [e270d9c]
+  - @artblocks/abxfs-sdk@0.8.0
+  - @artblocks/abxfs-pinning@0.1.9
+
 ## 0.7.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @artblocks/abxfs-pinning
 
+## 0.1.9
+
+### Patch Changes
+
+- Updated dependencies [e270d9c]
+  - @artblocks/abxfs-sdk@0.8.0
+
 ## 0.1.8
 
 ### Patch Changes
