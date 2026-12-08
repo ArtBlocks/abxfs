@@ -7,8 +7,12 @@ const ORG = "0x00000000000000000000000000000000000000a1";
 const h = vi.hoisted(() => ({
   assertCanPublish: vi.fn(), update: vi.fn(), publishUpdate: vi.fn(), planUpdate: vi.fn(),
   resolveOrg: vi.fn(), close: vi.fn(), creatorWriteWallet: vi.fn(), createOrgClient: vi.fn(),
+  showCreatorSponsorshipPreview: vi.fn(),
 }));
-vi.mock("../src/creator-wallet.js", () => ({ creatorWriteWallet: h.creatorWriteWallet }));
+vi.mock("../src/creator-wallet.js", () => ({
+  creatorWriteWallet: h.creatorWriteWallet,
+  showCreatorSponsorshipPreview: h.showCreatorSponsorshipPreview,
+}));
 vi.mock("../src/client.js", () => ({ createOrgClient: h.createOrgClient }));
 import { CreatorSponsorshipBudgetError } from "@artblocks/abx-creator-wallet";
 import { asAbxfsCid, PublishedPartialError } from "@artblocks/abxfs-sdk";
@@ -64,6 +68,7 @@ describe("update --embedded", () => {
     expect(h.resolveOrg).toHaveBeenCalledWith(ORG);
     expect(h.assertCanPublish).toHaveBeenCalledWith(3n, { expectedHead: previous });
     expect(h.assertCanPublish.mock.invocationCallOrder[0]).toBeLessThan(h.update.mock.invocationCallOrder[0]!);
+    expect(h.showCreatorSponsorshipPreview.mock.invocationCallOrder[0]).toBeLessThan(h.update.mock.invocationCallOrder[0]!);
     expect(h.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tokenId: 3n, tag: "release", existingRootCid: previous }));
     expect(output()).toMatchObject({ ok: true, published: true, contentMode: "snapshot", root, versionNumber: "2" });
     expect(h.close).toHaveBeenCalledTimes(1);

@@ -30,7 +30,7 @@ import {
 import { parsePresentationMethod } from "./presentation.js";
 import { parsePositiveInt, parseTokenId } from "../args.js";
 import { createClient } from "../client.js";
-import { creatorWriteWallet } from "../creator-wallet.js";
+import { creatorWriteWallet, showCreatorSponsorshipPreview } from "../creator-wallet.js";
 import { FASTLZ_HELP, resolveContentOptions } from "../codec.js";
 import { loadConfig, requireOrg, resolveChain, resolveOrg, type ChainConfig } from "../config.js";
 import { assertNotSymlink, scanDirectoryReport } from "../fsscan.js";
@@ -181,6 +181,8 @@ export function uploadCommand(): Command {
         maxBundleGas,
         gasSchedule,
       });
+
+      if (opts.embedded) await showCreatorSponsorshipPreview(chain.chainId, report, opts.dryRun === true);
 
       if (opts.dryRun) {
         const org = projectId !== undefined ? requireOrg(chain, opts.org) : resolveOrg(chain, opts.org);

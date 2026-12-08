@@ -4,6 +4,7 @@ import {
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
   readCreatorAccountToken,
+  sponsoredPreviewAccount,
   sponsoredWalletAddress,
   type SponsoredSession,
 } from "@artblocks/abx-creator-wallet";
@@ -12,6 +13,7 @@ import { createWalletClient, custom, encodeFunctionData, type Abi, type WalletCl
 
 import { createClient } from "./client.js";
 import type { ChainConfig } from "./config.js";
+import type { Report } from "./json-action.js";
 import { CliRefusal, registerSecret } from "./redact.js";
 
 const sponsoredChainKeys = new Map([
@@ -29,6 +31,43 @@ export function creatorToken(): string | undefined {
   const token = readCreatorAccountToken(process.env, accountEnvPath());
   registerSecret(token);
   return token;
+}
+
+const budgetWindowMs = 24 * 60 * 60 * 1_000;
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 6,
+});
+
+async function readSponsorshipBudget(chainId: number): Promise<{ remainingMicros: number; checkedAt: string } | null> {
+  const chainKey = sponsoredChainKeys.get(chainId);
+  if (!chainKey) return null;
+  const token = creatorToken();
+  if (!token) return null;
+
+  const account = await sponsoredPreviewAccount(chainKey, { env: { [ABX_SERVICES_API_KEY_VAR]: token } }).catch(() => undefined);
+  if (!account?.capabilities.sponsorship || !account.capabilities.sponsorshipBudget ||
+      !account.capabilities.sponsoredChains.includes(chainId)) return null;
+
+  const snapshot = account.sponsorshipBudget;
+  if (!snapshot) return null;
+  const age = Date.now() - Date.parse(snapshot.checkedAt);
+  if (!Number.isFinite(age) || age < -60_000 || age >= budgetWindowMs) return null;
+
+  const balance = snapshot.balances.find(({ chainIds }) => chainIds.includes(chainId));
+  return balance ? { remainingMicros: balance.remainingMicros, checkedAt: snapshot.checkedAt } : null;
+}
+
+/** An optional account read for the plan. Signing still enforces budget-backed sponsorship. */
+export async function showCreatorSponsorshipPreview(chainId: number, report: Report, dryRun: boolean): Promise<void> {
+  const sponsorshipBudget = await readSponsorshipBudget(chainId);
+  report({ paymentPolicy: "require-sponsorship", sponsorshipBudget });
+  if (dryRun) console.log("Who pays: sponsorship required for every transaction.");
+  const amount = sponsorshipBudget
+    ? `${usd.format(sponsorshipBudget.remainingMicros / 1_000_000)} USD (checked at ${sponsorshipBudget.checkedAt})`
+    : "unknown";
+  console.log(`Remaining sponsorship budget: ${amount} · rechecked on submit.`);
 }
 
 export interface CreatorWriteWallet extends AsyncDisposable {
