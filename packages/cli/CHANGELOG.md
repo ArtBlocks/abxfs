@@ -1,5 +1,11 @@
 # @artblocks/abxfs-cli
 
+## 0.8.1
+
+### Patch Changes
+
+- 0579598: Show the remaining shared creator-wallet sponsorship budget before embedded uploads and updates. Include the balance snapshot in dry-run and write-plan JSON.
+
 ## 0.8.0
 
 ### Minor Changes
