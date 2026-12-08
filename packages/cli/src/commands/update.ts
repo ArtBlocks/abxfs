@@ -30,7 +30,7 @@ import { ALLOW_PUBLIC_HELP, collectAllowPublic, UploadPresentationError } from "
 import { parsePresentationMethod } from "./presentation.js";
 import { publicationPresentation } from "../publication-presentation.js";
 import { jsonAction } from "../json-action.js";
-import { creatorWriteWallet } from "../creator-wallet.js";
+import { creatorWriteWallet, showCreatorSponsorshipPreview } from "../creator-wallet.js";
 import { PendingWriteError } from "../recover.js";
 
 export function updateCommand(): Command {
@@ -172,6 +172,7 @@ export function updateCommand(): Command {
           ...(opts.presentation !== undefined ? { method: parsePresentationMethod(opts.presentation) } : {}),
           ...(opts.presentationPath !== undefined ? { path: opts.presentationPath } : {}),
         });
+        if (opts.embedded) await showCreatorSponsorshipPreview(chain.chainId, report, opts.dryRun === true);
         report({ chainId: chain.chainId, org, tokenId, existingRootCid, root: preflight.rootCid,
           contentMode: opts.overlay ? "overlay" : "snapshot", presentation, files: overlay?.applied.files, phase: "review" });
         const steps: WriteStep[] = [

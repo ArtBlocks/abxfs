@@ -58,8 +58,11 @@ abxfs update ./edits --project-id <id> --org <org> --chain base-sepolia --embedd
 ```
 
 The CLI opens browser sign-in if you need an account. It uses the saved creator-wallet grant when
-one is already available. Review the upload plan before sending. Eligible gas comes out of the
-wallet's shared rolling sponsorship budget. If the budget stops an upload, the confirmed content
+one is already available. Review the upload or update plan for the remaining shared sponsorship
+budget on the selected network. Add `--dry-run` to preview it before authorizing any transactions.
+The balance includes its check time. A balance of `$0.00` means the budget is empty, while
+`unknown` means the CLI could not get a current reading. The provider checks the budget again
+when each transaction is submitted. If the budget stops an upload, the confirmed content
 can be reused when you resume. Follow the printed recovery command when a project already exists.
 For an uncertain submission, check `abxfs auth operation <id>` before retrying.
 

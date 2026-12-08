@@ -351,6 +351,12 @@ when sponsorship is available. The uploader reuses confirmed content. If a write
 check its operation ID with `abxfs auth operation <id>`. A confirmed version with a pending tag or
 presentation change needs only the remaining step.
 
+With `--embedded`, the upload and update plans show the creator wallet's remaining shared
+sponsorship budget for the selected network. `--dry-run` reads it without opening a signing
+session. With `--json`, `paymentPolicy` is `"require-sponsorship"` and `sponsorshipBudget` contains
+the integer `remainingMicros` in millionths of a US dollar and the UTC `checkedAt` timestamp.
+An unavailable reading is `null`.
+
 Upload and update accept `--json` for one stdout result, with progress on stderr.
 Dry runs require no signer and include proposed root/path, requested and concrete
 method, reasons, locks, readiness and read-reach diagnostics. Outcomes distinguish
