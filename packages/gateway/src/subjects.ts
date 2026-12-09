@@ -61,7 +61,7 @@ export function rootSubject(rootCid: string): string {
   return `root:${rootCid.toLowerCase()}`;
 }
 
-/** `ens:1:heylinds.eth`: the ENS chain the name was read on, and the name. */
+/** `ens:1:abxfs.eth`: the ENS chain the name was read on, and the name. */
 export function ensSubject(chainId: number | bigint, name: string): string {
   return `ens:${chainId}:${name.toLowerCase()}`;
 }

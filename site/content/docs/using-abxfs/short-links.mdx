@@ -3,8 +3,8 @@ title: ENS short links
 description: "Send visitors from <name>.<content domain> to a project by pointing your .eth name at it."
 ---
 
-If you own an ENS name, you can give a project a short link: `heylinds.eth` pointed at a project makes
-`https://heylinds.<content domain>/` redirect to it on every gateway that serves ENS short links (the hosted one, at
+If you own an ENS name, you can give a project a short link: `abxfs.eth` pointed at a project makes
+`https://abxfs.<content domain>/` redirect to it on every gateway that serves ENS short links (the hosted one, at
 `abxfs.app`, does). The link always goes to the project's **latest** version.
 
 ## Setting the record
@@ -13,7 +13,7 @@ The link is one text record on your name, the place ENS keeps profile fields suc
 
 | Key | Value |
 | --- | --- |
-| `io.abx.fs` | `eip155:<chain id>/erc721:<org>/<token id>`, for example `eip155:8453/erc721:0xfe83eeccf84cde518cded0966d4ec6fecdb8d96b/0` |
+| `io.abx.fs` | `eip155:<chain id>/erc721:<org>/<token id>`, for example `eip155:8453/erc721:0x2380ecc56b74eccb52f6aeac7590024c9e7fe8fe/1` |
 
 The value is a [CAIP-19](https://chainagnostic.org/CAIPs/caip-19) asset id: the project's chain, its org (the ABX
 collection) and its token id. The address may be lowercase or checksummed. Anything else (a URL, a tag, a version,
@@ -28,12 +28,12 @@ resolver, not ownership of the name alone; the ENS app shows what you can edit. 
 Check what a name points at with the CLI:
 
 ```bash
-abxfs ens show heylinds.eth --ens-chain ethereum
+abxfs ens show abxfs.eth --ens-chain ethereum
 ```
 
 ## How it works
 
-When a request arrives for `heylinds.<content domain>`, the gateway reads `heylinds.eth`'s `io.abx.fs` record on
+When a request arrives for `abxfs.<content domain>`, the gateway reads `abxfs.eth`'s `io.abx.fs` record on
 Ethereum and answers with a temporary redirect to the project's own address,
 `https://<chain>-<org>-<id>.<content domain>/`, keeping the path and query. The project runs there, whichever link a
 visitor used. Nothing on the ABX FS side records, approves or indexes the link: whoever can set the name's records
@@ -52,5 +52,5 @@ A name whose registration expires stops resolving, and its short link answers `4
 - **Anyone can point a name at any project.** A short link says what the name's owner chose, not that the project's
   owner agreed. The project's own host is still its canonical address, and the one visitors end up on.
 - **Gateways moderate as usual.** A gateway that refuses a project does not redirect any name to it, and can refuse a
-  name itself (`ens:1:heylinds.eth`; see [running a gateway](/docs/using-abxfs/run-a-gateway)).
+  name itself (`ens:1:abxfs.eth`; see [running a gateway](/docs/using-abxfs/run-a-gateway)).
 - **Reads come from chain only.** Records behind an offchain (CCIP-Read) resolver are not followed.
