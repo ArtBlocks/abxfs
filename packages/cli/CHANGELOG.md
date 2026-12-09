@@ -1,5 +1,13 @@
 # @artblocks/abxfs-cli
 
+## 0.8.3
+
+### Patch Changes
+
+- 7da8112: Embedded upload and update use shared creator-wallet operation recovery. An uncertain send reports the saved operation ID and a read-only status command in JSON.
+- f440179: `abxfs ens show --help` uses `abxfs.eth` as its example name.
+- 09957c7: Explain when upload and update dry runs do not quote monetary fees, and explain a missing gas price in the write confirmation while retaining the fee ceiling.
+
 ## 0.8.2
 
 ### Patch Changes
