@@ -378,7 +378,12 @@ projects uses the current factory; explicit `--org` remains available for suppor
 older orgs. A retired intermediate factory is explained explicitly rather than
 silently creating or migrating a project.
 
-### Permanent presentation locks
+#If an embedded upload or update has an uncertain send, JSON reports the saved ID in
+`operationRecovery.operationId`. Check it with `abxfs auth operation <id>`. The creator
+wallet reconciles an identical transaction against the saved operation before it prepares a
+new send.
+
+## Permanent presentation locks
 
 There are three independent immutable locks: `content`, `method`, and `endpoints`. Combine them
 with commas. A lock survives ownership transfers and has no force bypass. Content locking freezes

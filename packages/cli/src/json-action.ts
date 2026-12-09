@@ -1,4 +1,13 @@
+import { CreatorOperationRecoveryError } from "@artblocks/abx-creator-wallet";
 import { redact } from "./redact.js";
+
+function recoveryFrom(error: unknown) {
+  for (let depth = 0; depth < 8 && error instanceof Error; depth++) {
+    if (error instanceof CreatorOperationRecoveryError) return error.recovery;
+    error = error.cause;
+  }
+}
+
 export type Report = (state: Record<string, unknown>) => void;
 /** One stdout result for agents; ordinary progress remains available on stderr. */
 export async function jsonAction(enabled: boolean | undefined, action: (report: Report) => Promise<void>): Promise<void> {
@@ -13,13 +22,18 @@ export async function jsonAction(enabled: boolean | undefined, action: (report: 
       publishTxHash: e.publishTxHash, versionNumber: e.versionNumber, receiptVersion: e.receiptVersion,
       tagTxHash: e.tagTxHash, nameTxHash: e.nameTxHash, txHashes: e.txHashes, phase: e.phase });
     const phase = e.phase ?? state.phase;
-    const outcome = !state.published ? "failed" : phase === "readback-version" ? "published_readback_pending"
+    const operationRecovery = recoveryFrom(error);
+    const outcome = !state.published ? (operationRecovery ? "creator_operation_pending" : "failed") : phase === "readback-version" ? "published_readback_pending"
       : phase === "setting-tag" ? "published_tag_pending"
         : phase === "setting-name" || phase === "set-name" ? "published_name_pending"
         : ["set-target", "set-method", "inspect-result"].includes(String(phase)) ? "published_presentation_pending" : "published_followup_pending";
     Object.assign(state, { ok: false, outcome, error: redact(e.message ?? String(error)),
-      ...(state.published ? { retryPublish: false } : {}),
-      ...(e.recoveryCommand ? { recovery: [e.recoveryCommand] } : {}) });
+      ...(state.published || operationRecovery ? { retryPublish: false } : {}),
+      ...(operationRecovery ? { operationRecovery, recovery: [
+        `${operationRecovery.recoveryCommand} ${operationRecovery.operationId}`,
+        ...(Array.isArray(state.recovery) ? state.recovery : []),
+      ] } : {}),
+      ...(!operationRecovery && e.recoveryCommand ? { recovery: [e.recoveryCommand] } : {}) });
     process.exitCode = 1;
   } finally { console.log = log; }
   log(JSON.stringify(state, (key, value: unknown) => typeof value === "bigint" ? value.toString()
