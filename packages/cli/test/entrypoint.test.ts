@@ -35,4 +35,11 @@ describe.skipIf(!existsSync(DIST))("entry point", () => {
   it("lists the org commands, so a stale build is not mistaken for a working one", () => {
     expect(run(DIST)).toMatch(/\borg\b/);
   });
+
+  it("points creators to grant management and explains how to revoke the current API key", () => {
+    const output = execFileSync(process.execPath, [DIST, "auth", "access"], { encoding: "utf8" });
+    expect(output).toContain("https://services.abx.io/authorize");
+    expect(output).toMatch(/access tokens already issued can remain valid for up to 15 minutes/i);
+    expect(output).toContain("abxfs auth logout");
+  });
 });
