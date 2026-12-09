@@ -40,7 +40,7 @@ import { PendingWriteError, withMintRecovery } from "../recover.js";
 import { printProjectLinks, printRootLink } from "../links.js";
 import { CliRefusal, redact } from "../redact.js";
 import { safe, shellArg, txHash } from "../text.js";
-import { confirmWrite, describeOrg, estimateCreateOrgGas, WRITE_GAS, type WriteStep } from "../write-plan.js";
+import { confirmWrite, describeOrg, DRY_RUN_FEE_QUOTE, estimateCreateOrgGas, WRITE_GAS, type WriteStep } from "../write-plan.js";
 
 import { jsonAction, type Report } from "../json-action.js";
 import { publicationPresentation } from "../publication-presentation.js";
@@ -193,7 +193,8 @@ export function uploadCommand(): Command {
           ...(opts.presentationPath !== undefined ? { path: opts.presentationPath } : {}),
         }) : undefined;
         report({ outcome: "planned", dryRun: true, chainId: chain.chainId, org, tokenId: projectId, contentMode: "snapshot",
-          root: preflight.rootCid, summary, presentation });
+          root: preflight.rootCid, summary, presentation, feeQuote: DRY_RUN_FEE_QUOTE });
+        console.error(kleur.gray(DRY_RUN_FEE_QUOTE.message));
         console.log(kleur.yellow("dry-run:"), "root =", preflight.rootCid, kleur.gray(file ? "(file)" : "(directory)"));
         if (!file) for (const f of (preflight as { files: Array<{ cid: string; path: string }> }).files) console.log("  ", f.cid, safe(f.path));
         printSummary(summary);
