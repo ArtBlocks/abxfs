@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, http, parseAbi } from "viem";
 import { arbitrum, arbitrumSepolia, base, baseSepolia, mainnet } from "viem/chains";
 import {
+  CreatorOperationRecoveryError,
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
   sponsoredWalletAddress,
@@ -63,7 +64,7 @@ test.each([
     data: encodeFunctionData(request),
     chainId: network.id,
     value: "0x0",
-  }));
+  }), { recover: true });
   await wallet.close();
   expect(close).toHaveBeenCalledTimes(1);
 });
@@ -78,7 +79,7 @@ test("labels an update with the reviewed account and releases its one grant", as
   await signer.writeContract({ ...request, account: signer.account!, chain: baseSepolia });
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     op: "abxfs-update", chainId: baseSepolia.id, to: target, value: "0x0", data: encodeFunctionData(request),
-  }));
+  }), { recover: true });
   await wallet[Symbol.asyncDispose]();
   await wallet.close();
   expect(close).toHaveBeenCalledTimes(1);
@@ -104,6 +105,19 @@ test("returns a sponsorship refusal without wrapping it as a gas failure or retr
   const signer = wallet.client.walletClient!;
   await expect(signer.writeContract({ ...request, account: signer.account!, chain: baseSepolia })).rejects.toBe(denial);
   expect(send).toHaveBeenCalledTimes(1);
+  await wallet.close();
+});
+
+test("passes the operation ID through the FS wallet adapter without initiating another send", async () => {
+  const pending = new CreatorOperationRecoveryError("submission uncertain", {
+    operationId: "op_test", recoveryCommand: "abxfs auth operation",
+  });
+  const send = vi.fn().mockRejectedValue(pending);
+  vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close: vi.fn() });
+  const wallet = await creatorWriteWallet(chain, "update");
+  const signer = wallet.client.walletClient!;
+  await expect(signer.writeContract({ ...request, account: signer.account!, chain: baseSepolia })).rejects.toBe(pending);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.anything(), { recover: true });
   await wallet.close();
 });
 
