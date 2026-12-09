@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import {
   ABX_SERVICES_API_KEY_VAR,
+  CreatorOperationRecoveryError,
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
   readCreatorAccountToken,
@@ -127,10 +128,10 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
         chainId: chain.chainId,
         summary: "Store ABX FS content or publish the reviewed project",
         fields: {},
-      });
+      }, { recover: true });
       return sent.txHash;
     } catch (error) {
-      if (error instanceof CreatorSponsorshipBudgetError) throw error;
+      if (error instanceof CreatorSponsorshipBudgetError || error instanceof CreatorOperationRecoveryError) throw error;
       const message = error instanceof Error ? error.message : "Creator-wallet operation failed.";
       throw new CliRefusal(message);
     }
