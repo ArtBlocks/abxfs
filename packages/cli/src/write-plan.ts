@@ -103,6 +103,12 @@ export async function estimateCreateOrgGas(
   }
 }
 
+export const DRY_RUN_FEE_QUOTE = {
+  status: "unavailable",
+  reason: "price-not-queried",
+  message: "This dry run estimates gas units without looking up the gas price.",
+} as const;
+
 const n = (x: number) => x.toLocaleString("en-US");
 
 /** About two significant figures of ETH: an estimate, not a quote. */
@@ -137,6 +143,9 @@ export function describeWritePlan(plan: WritePlan, gasPrice?: bigint, sponsored 
     lines.push(
       `  est. cost:  ~${approxEth(BigInt(gas) * gasPrice)} ETH` + kleur.gray(` (at the current gas price, ${formatGwei(gasPrice)} gwei)`),
     );
+  }
+  if (!sponsored && (gasPrice === undefined || gasPrice <= 0n)) {
+    lines.push("  est. cost:  unavailable (the RPC did not provide a usable gas price)");
   }
   if (!sponsored) lines.push(
     `  max cost:   ${formatEther(maxCost)} ETH` +
@@ -181,7 +190,7 @@ export async function confirmWrite(
   const print = opts.stderr ? console.error : console.log;
   let gasPrice: bigint | undefined;
   try {
-    // Display only, so a node that cannot say leaves the line out rather than stopping the write.
+    // Display only, so a node that cannot say leaves the likely cost unavailable rather than stopping the write.
     if (!opts.sponsored && typeof client.publicClient.getGasPrice === "function") gasPrice = await client.publicClient.getGasPrice();
   } catch {
     gasPrice = undefined;
