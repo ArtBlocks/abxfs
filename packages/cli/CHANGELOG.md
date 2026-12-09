@@ -1,5 +1,11 @@
 # @artblocks/abxfs-cli
 
+## 0.8.2
+
+### Patch Changes
+
+- d876c73: Add `abxfs auth access` to show where to review or revoke shared creator-wallet grants and explain how to revoke the current API key.
+
 ## 0.8.1
 
 ### Patch Changes
