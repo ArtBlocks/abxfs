@@ -24,8 +24,8 @@ importers:
   packages/cli:
     dependencies:
       '@artblocks/abx-creator-wallet':
-        specifier: ^0.2.1
-        version: 0.2.1(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)
+        specifier: ^0.3.2
+        version: 0.3.2(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)
       '@artblocks/abxfs-pinning':
         specifier: workspace:*
         version: link:../pinning
@@ -206,12 +206,12 @@ packages:
     resolution: {integrity: sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw==}
     engines: {node: '>=10'}
 
-  '@artblocks/abx-creator-wallet@0.2.1':
-    resolution: {integrity: sha512-qKOC6j3NV2uByX6oGHKtjpxw8IBXvmd7ah9cv0kDccJKqQqLNXh/eqDLy2f7F5lONULz7HOoEIxZtAi92G6bHw==}
+  '@artblocks/abx-creator-wallet@0.3.2':
+    resolution: {integrity: sha512-HS3SRKEfUY6kjcIMvbVdxK4KIIjVVdivrzs9z3NY+FYnJDCXoDl3eqyo8zu4RWajADILVB7x0AuSggZsJjggBA==}
     engines: {node: '>=22.13.0'}
 
-  '@artblocks/abx-sdk@0.11.1':
-    resolution: {integrity: sha512-F6fE6COSrXMr1gGE1bhYRXgvdRcDNya2Xs36uz24fWyY2JTvijMqXoeKXfFB/NjpFmgMnVLj5ELrHUPHZKxvDA==}
+  '@artblocks/abx-sdk@0.13.0':
+    resolution: {integrity: sha512-qv36xvQ0QV1ATWeRRQcjd9PLqqod3dDPgQaglnh+tddJFHFHMcOVkKqZE6FKoX506sJwX1vd6RR8RPy4EqP0tA==}
     engines: {node: '>=22.13.0'}
 
   '@artblocks/abx-sdk@0.7.0':
@@ -3001,9 +3001,9 @@ snapshots:
 
   '@alloc/quick-lru@5.2.0': {}
 
-  '@artblocks/abx-creator-wallet@0.2.1(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)':
+  '@artblocks/abx-creator-wallet@0.3.2(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)':
     dependencies:
-      '@artblocks/abx-sdk': 0.11.1(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)
+      '@artblocks/abx-sdk': 0.13.0(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)
       '@hpke/chacha20poly1305': 1.8.0
       '@hpke/core': 1.10.0
       '@napi-rs/keyring': 2.1.2
@@ -3021,7 +3021,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@artblocks/abx-sdk@0.11.1(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)':
+  '@artblocks/abx-sdk@0.13.0(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)':
     dependencies:
       ipaddr.js: 2.5.0
       viem: 2.57.16(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7)
