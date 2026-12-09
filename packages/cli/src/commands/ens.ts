@@ -40,7 +40,7 @@ export function ensCommand(): Command {
   cmd
     .command("show")
     .description(`Show the project <name>.eth links to (its ${ENS_PROJECT_RECORD_KEY} record)`)
-    .argument("<name>", "the ENS name, e.g. heylinds.eth")
+    .argument("<name>", "the ENS name, e.g. abxfs.eth")
     .requiredOption("--ens-chain <network>", ENS_CHAIN_HELP)
     .action(async (rawName: string, opts: { ensChain: string }) => {
       const { name, label } = shortLinkName(rawName);

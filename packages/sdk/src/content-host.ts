@@ -80,7 +80,7 @@ export function ensNameForLabel(label: string): string | null {
 }
 
 /**
- * The short-link label for an ENS name: `heylinds` for `heylinds.eth`. Throws for a name that has no short link: a
+ * The short-link label for an ENS name: `abxfs` for `abxfs.eth`. Throws for a name that has no short link: a
  * subname, another TLD, anything outside `a-z0-9-` (a gateway never serves it), or one shaped like a project or root.
  */
 export function ensContentLabel(name: string): string {
