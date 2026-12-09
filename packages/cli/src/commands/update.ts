@@ -25,7 +25,7 @@ import { loadSingleFile, scanTreeForUpload } from "../scan-guard.js";
 import { printProjectLinks } from "../links.js";
 import { redact } from "../redact.js";
 import { safe, shellArg, txHash } from "../text.js";
-import { confirmWrite, describeOrg, WRITE_GAS, type WriteStep } from "../write-plan.js";
+import { confirmWrite, describeOrg, DRY_RUN_FEE_QUOTE, WRITE_GAS, type WriteStep } from "../write-plan.js";
 import { ALLOW_PUBLIC_HELP, collectAllowPublic, UploadPresentationError } from "./upload.js";
 import { parsePresentationMethod } from "./presentation.js";
 import { publicationPresentation } from "../publication-presentation.js";
@@ -184,8 +184,9 @@ export function updateCommand(): Command {
           steps.push({ what: "configure the reviewed presentation choice", txs: Number(presentation.configureTarget) + Number(presentation.configureMethod), gas: 600_000 });
         if (opts.dryRun) {
           const result = { newRootCid: preflight.rootCid, dryRun: true, chainId: chain.chainId, org, tokenId: tokenId.toString(), existingRootCid, summary, steps, presentation,
-            contentMode: opts.overlay ? "overlay" : "snapshot", files: overlay?.applied.files };
+            contentMode: opts.overlay ? "overlay" : "snapshot", files: overlay?.applied.files, feeQuote: DRY_RUN_FEE_QUOTE };
           report({ ...result, outcome: "planned" });
+          console.error(kleur.gray(DRY_RUN_FEE_QUOTE.message));
           console.log(JSON.stringify(result)); return;
         }
         // Read only, before anything is paid for: the creator wallet must hold this token in this org, and the

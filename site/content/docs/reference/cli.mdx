@@ -208,7 +208,10 @@ and lens of the current org-layer generation and of every earlier one).
 will the CID be" before spending anything. Upload and update use a read-only RPC probe
 to detect the chain's gas schedule when it is unknown. They use the same schedule for
 the preview and the write. For project uploads, the total includes any transactions
-needed to set the presentation target and method.
+needed to set the presentation target and method. The preview estimates gas units without looking
+up the current gas price. Its JSON includes `feeQuote.reason: "price-not-queried"`. Before a real
+non-sponsored write, the confirmation explains when the RPC cannot supply a usable gas price and
+continues to show the estimate at the configured fee ceiling.
 
 The protocol never refuses a folder or file for its size: a large one is more transactions. The CLI holds an upload
 in memory to hash it, so it refuses a single file over 256 MiB before reading it, and stops an upload whose files add

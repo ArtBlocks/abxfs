@@ -78,7 +78,9 @@ test.each(["upload", "update"] as const)("%s previews the payer and chain budget
   expect(json).toMatchObject({
     ok: true, dryRun: true, outcome: "planned", chainId, paymentPolicy: "require-sponsorship",
     sponsorshipBudget: { remainingMicros: 1_250_001, checkedAt },
+    feeQuote: { status: "unavailable", reason: "price-not-queried" },
   });
+  expect(stderr).toContain("without looking up the gas price");
   expect(stderr).toContain("Who pays: sponsorship required");
   expect(stderr).toContain("$1.250001 USD");
   expect(stderr).toContain(checkedAt);
