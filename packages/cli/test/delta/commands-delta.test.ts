@@ -349,12 +349,15 @@ describe("declined, empty and error paths", () => {
     expect(printed()).toMatch(/served at: https:\/\/gw\.example\/g\/cid\/\d+\/0x[0-9a-f]{64}\//);
   });
 
-  it("the plan gives the likely cost at the node's gas price beside the ceiling, and leaves it out when there is none", () => {
+  it("explains when the likely cost cannot be estimated while retaining the fee ceiling", () => {
     const plan = { action: "x", chainId: 84532, steps: [{ what: "a write", txs: 1, gas: 1_000_000 }], permanent: [] };
     const priced = describeWritePlan(plan, 1_000_000n).join("\n");
     expect(priced).toMatch(/est\. cost:\s+~0\.000001 ETH .*at the current gas price, 0\.001 gwei/);
     expect(priced).toMatch(/max cost:\s+0\.05 ETH .*fee ceiling/);
-    expect(describeWritePlan(plan).join("\n")).not.toMatch(/est\. cost/);
+    const unavailable = describeWritePlan(plan).join("\n");
+    expect(unavailable).toMatch(/est\. cost:\s+unavailable .*RPC/);
+    expect(unavailable).toMatch(/max cost:\s+0\.05 ETH .*fee ceiling/);
+    expect(describeWritePlan(plan, undefined, true).join("\n")).not.toMatch(/est\. cost/);
   });
 
   it("update: declined on a terminal sends nothing; a folder with nothing in it is refused", async () => {
