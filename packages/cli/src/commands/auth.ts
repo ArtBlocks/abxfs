@@ -2,6 +2,7 @@ import { Command } from "commander";
 import {
   ABX_SERVICES_API_KEY_VAR,
   ABX_SERVICES_URL,
+  CREATOR_GRANTS_URL,
   creatorAccountPath,
   deviceLogin,
   oauthLogout,
@@ -45,6 +46,13 @@ export function authCommand(): Command {
         token,
       });
       console.log(result.status === "revoked" ? "Revoked the ABX account API key." : "Already signed out.");
+    }));
+  auth.addCommand(new Command("access")
+    .description("Show where to review or revoke creator-wallet grants")
+    .action(() => {
+      console.log(`Manage agent access: ${CREATOR_GRANTS_URL}`);
+      console.log("Sign in to review or revoke creator-wallet grants. Access tokens already issued can remain valid for up to 15 minutes.");
+      console.log("To revoke the current API key, use abxfs auth logout.");
     }));
   auth.addCommand(new Command("operation")
     .description("Read the status of a creator-wallet operation")

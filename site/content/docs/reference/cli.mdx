@@ -125,6 +125,7 @@ otherwise errors telling you which to set.
 
 | Command | What it does |
 | --- | --- |
+| `auth access` | Show where to review or revoke shared ABX creator-wallet grants. Previously issued access tokens can remain valid for up to 15 minutes. Use `abxfs auth logout` to revoke the current API key. |
 | `upload <path>` | Upload a directory or single file. With `--name`, also mints a project token and publishes to it — into `--org`, else `ABXFS_ORG`, else `org` in your config, else the newest org you **administer**, else a personal org it creates first. For new projects, remembered defaults and administered discovery use only the current factory; explicitly naming an older org remains supported. An org where you only hold a project is never chosen for you, and it decides nothing: "you administer none" is read from the factories' lists of the orgs you administer alone, and only from a complete read of them. If such a list, or the record of an org you administer, could not be read, it stops (`could not read 1 org(s) you administer, or the list of orgs you administer from 1 org factory(ies) (0x…); pass --org or retry`) rather than create an org; an org you only hold a project in that cannot be read stops nothing (anyone can mint into your wallet from an open org). |
 | `org` | `create` / `list` / `info` / `mint` / `transfer-admin` / `accept-admin` / `open` / `close` — see below. |
 | `update <path>` | Publish a new version of an existing project from a local path. |
