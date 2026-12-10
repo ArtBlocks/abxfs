@@ -42,6 +42,8 @@ Merged changes that ship without a new factory, because nothing an org froze dep
   current generation's presentation stays on `ContentReader`, which keeps working; a presentation over
   `ContentReaderV2` needs the next generation (#61).
 - **The IPFS CID resolver**: a replaceable companion; no contract stores its address.
+- **`ShortLinkRegistry`** (not deployed): short labels for projects (`my-project` to chain, org and token id), one
+  registry per owner, read by a gateway that lists it under a parent name. Nothing an org froze calls it.
 
 ## Keeping this current
 
