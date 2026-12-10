@@ -39,6 +39,7 @@ describe.skipIf(!existsSync(BIN))("abxfs-gateway --ens-parents", () => {
       [`tinyuri=0x12@ccip.example`, /expects <parent>=<resolver>@<host>/],
       [`other=${resolver}@ccip.example`, /names other, which is not in --ens-parents/],
       [`tinyuri=${resolver}@https://ccip.example`, /gatewayHost must be a lowercase host/],
+      [`tinyuri=${resolver}@ccip.example:443`, /gatewayHost must be a lowercase host.*no :443/],
     ] as const) {
       const r = run(args(bad));
       expect(r.status, bad).toBe(2);

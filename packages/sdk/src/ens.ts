@@ -103,13 +103,27 @@ export class EnsOffchainLookupError extends Error {
 
 const GATEWAY_HOST = /^(?=.{1,253}(?::|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::[1-9][0-9]{0,4})?$/;
 
-/** Throws unless `pin` is a resolver address and a lowercase `host[:port]`. */
+function urlHost(host: string): string | null {
+  try {
+    return new URL(`https://${host}/`).host;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Throws unless `pin` is a resolver address and a lowercase `host[:port]` spelled exactly as `URL.host` spells it:
+ * lookups are matched on `URL.host`, which drops `:443` and rewrites IPv4 shorthand (`0x7f.1` is `127.0.0.1`), so any
+ * other spelling would start and then match no lookup.
+ */
 export function assertEnsOffchainPin(pin: EnsOffchainPin): void {
   if (typeof pin?.resolver !== "string" || !isAddress(pin.resolver, { strict: false })) {
     throw new Error(`EnsOffchainPin.resolver is not an address: ${JSON.stringify(pin?.resolver)}`);
   }
-  if (typeof pin.gatewayHost !== "string" || !GATEWAY_HOST.test(pin.gatewayHost) || Number(pin.gatewayHost.split(":")[1] ?? 443) > 65535) {
-    throw new Error(`EnsOffchainPin.gatewayHost must be a lowercase host[:port] such as ccip.example, got ${JSON.stringify(pin.gatewayHost)}`);
+  if (typeof pin.gatewayHost !== "string" || !GATEWAY_HOST.test(pin.gatewayHost) || urlHost(pin.gatewayHost) !== pin.gatewayHost) {
+    throw new Error(
+      `EnsOffchainPin.gatewayHost must be a lowercase host[:port] as a URL spells it, such as ccip.example (no :443), got ${JSON.stringify(pin.gatewayHost)}`,
+    );
   }
 }
 

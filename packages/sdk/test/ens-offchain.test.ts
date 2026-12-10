@@ -124,10 +124,30 @@ describe("pinned offchain reads", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("matches a lookup URL that spells out :443 to the pin without it", async () => {
+    chain.urls = ["https://ccip.example:443/x"];
+    expect(await readEnsProjectRecord(client(), "a.tinyuri.eth", { offchain: PIN })).toBe(RECORD);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("validates the pin", () => {
     assertEnsOffchainPin(PIN);
-    assertEnsOffchainPin({ resolver: RESOLVER, gatewayHost: "ccip.example:8443" });
-    for (const gatewayHost of ["", "CCIP.example", "https://ccip.example", "ccip.example/", "ccip.example:0", "ccip.example:70000", "-a.example"]) {
+    for (const gatewayHost of ["ccip.example:8443", "ccip.example:65535", "127.0.0.1"]) assertEnsOffchainPin({ resolver: RESOLVER, gatewayHost });
+    for (const gatewayHost of [
+      "",
+      "CCIP.example",
+      "https://ccip.example",
+      "ccip.example/",
+      "ccip.example:0",
+      "ccip.example:65536",
+      "ccip.example:70000",
+      "-a.example",
+      // Spellings URL.host rewrites, which would then match no lookup.
+      "ccip.example:443",
+      "0x7f.1",
+      "010.0.0.1",
+      "1.2.3",
+    ]) {
       expect(() => assertEnsOffchainPin({ resolver: RESOLVER, gatewayHost }), gatewayHost).toThrow(/gatewayHost/);
     }
     expect(() => assertEnsOffchainPin({ resolver: "0x12" as Address, gatewayHost: "ccip.example" })).toThrow(/resolver/);
