@@ -134,6 +134,17 @@ abxfs-gateway --content-domain content.example --ens ethereum --ens-parents tiny
 List only parents you trust, since a parent's owner controls every subname's record. A wildcard certificate covers one
 level, so each parent needs its own wildcard DNS and certificate (`*.tinyuri.content.example`).
 
+If a parent keeps its subnames' records on an L2 (Base, say), the name resolves through an offchain lookup (CCIP-Read),
+which the gateway otherwise never follows. Pin it per parent:
+
+```bash
+abxfs-gateway … --ens-parents tinyuri --ens-offchain tinyuri=<resolver>@<gateway host>    # or ABXFS_ENS_OFFCHAIN
+```
+
+The gateway then follows a lookup only when `<resolver>` (the parent's resolver) raised it, and fetches only
+`https://<gateway host>/…`, with redirects refused. Every other name, and every other parent, keeps CCIP-Read off. A
+failed fetch there is a `503` that is not cached, never a `404`.
+
 A short link is the one host that names no chain: the ENS network is yours to choose, and the record names the
 project's chain. Its filter subjects are the name (`ens:<chain>:<label>.eth`, or `ens:<chain>:<label>.<parent>.eth`) together with the project and org the
 record points at, all in one filter call before the redirect, so no name sends visitors to a project `--allow-orgs` or

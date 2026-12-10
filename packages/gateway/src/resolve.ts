@@ -14,6 +14,7 @@ import {
   locateByte,
   locateContent,
   entryNameBytes,
+  EnsOffchainLookupError,
   parseEnsProjectRecord,
   readEnsProjectRecord,
   readChunkSlices,
@@ -25,6 +26,7 @@ import {
   PathNotResolvedError,
   type AbxfsCid,
   type ContractAddresses,
+  type EnsOffchainPin,
   type EnsProjectTarget,
   type FileInfo,
   type OrgGeneration as OrgGen,
@@ -197,19 +199,30 @@ const ensCache = new WeakMap<object, Map<string, Timed<EnsProjectTarget | Gatewa
 const ensFlights = new WeakMap<object, Map<string, Promise<EnsProjectTarget>>>();
 
 /**
- * The project `name`'s `io.abx.fs` record points at, read on `chain` (the ENS chain) with CCIP-Read off. A name with
- * no resolver, no record, or a record that is not a project is a 404; a read that could not be completed is a 503.
+ * The project `name`'s `io.abx.fs` record points at, read on `chain` (the ENS chain) with CCIP-Read off, or with it
+ * pinned to `offchain` for a parent configured that way. A name with no resolver, no record, or a record that is not a
+ * project is a 404; a read that could not be completed (the pinned gateway's fetch included) is a 503.
  */
-export async function resolveEnsLink(chain: GatewayChain, name: string): Promise<EnsProjectTarget> {
+export async function resolveEnsLink(chain: GatewayChain, name: string, offchain?: EnsOffchainPin): Promise<EnsProjectTarget> {
   const m = cacheFor(ensCache, chain.client);
-  const key = `${resetEpoch}:${chain.id}:${name}`;
+  const key = `${resetEpoch}:${chain.id}:${name}:${offchain ? `${offchain.resolver.toLowerCase()}@${offchain.gatewayHost}` : ""}`;
   const hit = recall(m, key);
   if (hit) {
     if (hit.value instanceof GatewayError) throw hit.value;
     return hit.value;
   }
   return singleFlight(cacheFor(ensFlights, chain.client), key, async () => {
-    const record = await readOrRevert(() => readEnsProjectRecord(chain.client, name), () => null);
+    const record = await readOrRevert(
+      async () => {
+        try {
+          return await readEnsProjectRecord(chain.client, name, offchain ? { offchain } : {});
+        } catch (err) {
+          if (err instanceof EnsOffchainLookupError) throw new GatewayError(`${name}: ${err.message}; retry shortly`, 503);
+          throw err;
+        }
+      },
+      () => null,
+    );
     const target = parseEnsProjectRecord(record);
     if (!target) {
       const miss = new GatewayError(

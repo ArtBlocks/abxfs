@@ -55,7 +55,9 @@ A gateway can also answer one level of subnames under parents it lists: a gatewa
 Both labels follow the rules above, and deeper names (`a.b.tinyuri.eth`) have no short link. A gateway lists only
 parents whose owner it trusts to name projects, since whoever controls the parent's records controls every subname's.
 On ENSv2, a subname can be pure data: a record written for the full name on the parent's resolver, with no registration
-of its own.
+of its own. A parent may also keep its subnames' records on an L2; a gateway reads those only if it pins that parent's
+resolver and gateway ([running a gateway](/docs/using-abxfs/run-a-gateway)), and `abxfs ens show` takes the same pin
+as `--offchain <resolver>@<host>`.
 
 ## What to know before you link
 

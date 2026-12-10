@@ -30,6 +30,22 @@ describe.skipIf(!existsSync(BIN))("abxfs-gateway --ens-parents", () => {
     expect(r.stderr).toMatch(/ABXFS_ENS_PARENTS expects single labels/);
   });
 
+  it("documents --ens-offchain and refuses a malformed pin or an unlisted parent", () => {
+    expect(run(["--help"]).stdout).toMatch(/--ens-offchain <parent>=<resolver>@<host>,…/);
+    const args = (offchain: string) => ["--content-domain", "c.example", "--ens", "ethereum", "--ens-parents", "tinyuri", `--ens-offchain=${offchain}`, "--port", "0"];
+    const resolver = "0x00000000000000000000000000000000000000aa";
+    for (const [bad, message] of [
+      ["tinyuri", /expects <parent>=<resolver>@<host>/],
+      [`tinyuri=0x12@ccip.example`, /expects <parent>=<resolver>@<host>/],
+      [`other=${resolver}@ccip.example`, /names other, which is not in --ens-parents/],
+      [`tinyuri=${resolver}@https://ccip.example`, /gatewayHost must be a lowercase host/],
+    ] as const) {
+      const r = run(args(bad));
+      expect(r.status, bad).toBe(2);
+      expect(r.stderr, bad).toMatch(message);
+    }
+  });
+
   it("refuses parents without --ens", () => {
     const r = run(["--content-domain", "c.example", "--ens-parents", "tinyuri", "--port", "0"]);
     expect(r.status).toBe(2);

@@ -11,14 +11,16 @@ const state = vi.hoisted(() => ({
   recordReads: 0,
   recordError: null as Error | null,
   projectReads: [] as string[],
+  readOptions: [] as unknown[],
 }));
 
 vi.mock("@artblocks/abxfs-sdk", async (orig) => {
   const real = await orig<typeof import("@artblocks/abxfs-sdk")>();
   return {
     ...real,
-    readEnsProjectRecord: async (_client: unknown, name: string) => {
+    readEnsProjectRecord: async (_client: unknown, name: string, options: unknown) => {
       state.recordReads++;
+      state.readOptions.push(options);
       if (state.recordError) throw state.recordError;
       return state.records.get(name) ?? null;
     },
@@ -80,6 +82,7 @@ beforeEach(() => {
   state.recordReads = 0;
   state.recordError = null;
   state.projectReads.length = 0;
+  state.readOptions.length = 0;
   __resetResolveCaches();
 });
 
@@ -290,5 +293,43 @@ describe("ENS short links under a listed parent", () => {
         parent,
       ).toThrow(/single labels/);
     }
+  });
+});
+
+describe("ENS short links under a parent read offchain (pinned CCIP-Read)", () => {
+  const PIN = { resolver: "0x00000000000000000000000000000000000000aa", gatewayHost: "ccip.example" } as const;
+  const offchainGateway = () =>
+    gateway({ hostMode: { baseHost: BASE, ens: { chainId: 1, parents: ["tinyuri", "other"], offchain: { tinyuri: PIN } } } });
+
+  it("pins the read for a subname of that parent only", async () => {
+    state.records.set("my-project.tinyuri.eth", record(7));
+    state.records.set("my-project.other.eth", record(7));
+    state.records.set("heylinds.eth", record(7));
+    const { get } = offchainGateway();
+    expect((await get(`my-project.tinyuri.${BASE}`)).headers.get("location")).toBe(`//${projectHost(7)}/`);
+    expect((await get(`my-project.other.${BASE}`)).status).toBe(307);
+    expect((await get(`heylinds.${BASE}`)).status).toBe(307);
+    expect(state.readOptions).toEqual([{ offchain: PIN }, {}, {}]);
+  });
+
+  it("answers a failed fetch at the pinned gateway with a 503 that is not cached", async () => {
+    const { EnsOffchainLookupError } = await import("@artblocks/abxfs-sdk");
+    state.recordError = new EnsOffchainLookupError("offchain lookup through ccip.example failed: ccip.example answered 500");
+    const { get } = offchainGateway();
+    const res = await get(`my-project.tinyuri.${BASE}`);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).not.toMatch(/s-maxage=[1-9]/);
+    state.recordError = null;
+    state.records.set("my-project.tinyuri.eth", record(7));
+    expect((await get(`my-project.tinyuri.${BASE}`)).status).toBe(307);
+    expect(state.recordReads).toBe(2);
+  });
+
+  it("refuses an offchain parent that is not listed, or a bad pin", () => {
+    const make = (offchain: Record<string, unknown>) => () =>
+      createGateway({ chains: [base, ens], hostMode: { baseHost: BASE, ens: { chainId: 1, parents: ["tinyuri"], offchain: offchain as never } } });
+    expect(make({ other: PIN })).toThrow(/not in hostMode\.ens\.parents/);
+    expect(make({ tinyuri: { ...PIN, gatewayHost: "https://ccip.example" } })).toThrow(/offchain\.tinyuri: .*gatewayHost/);
+    expect(make({ tinyuri: { ...PIN, resolver: "0x12" } })).toThrow(/offchain\.tinyuri: .*resolver/);
   });
 });

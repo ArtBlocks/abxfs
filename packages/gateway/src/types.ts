@@ -1,5 +1,5 @@
 import type { PublicClient } from "viem";
-import type { ContractAddresses } from "@artblocks/abxfs-sdk";
+import type { ContractAddresses, EnsOffchainPin } from "@artblocks/abxfs-sdk";
 
 
 /** One chain a gateway can read from: its contracts, and a client that reaches it. */
@@ -80,8 +80,15 @@ export interface GatewayOptions {
    * `ens.parents` also answers subnames of these names: with `["tinyuri"]`, `<label>.tinyuri.<baseHost>` redirects
    * through `<label>.tinyuri.eth`'s record, the same way. Every other two-label host stays a 404. Each parent needs its
    * own wildcard certificate (`*.tinyuri.<baseHost>`).
+   *
+   * `ens.offchain` follows CCIP-Read for a listed parent whose subnames live on an L2: for `tinyuri`, a lookup raised by
+   * `resolver` is fetched over https from `gatewayHost` and nowhere else (redirects refused). Every other read keeps
+   * CCIP-Read off. A failed fetch there is a 503, never a cached 404.
    */
-  hostMode?: { baseHost: string; ens?: { chainId: number; parents?: readonly string[] } };
+  hostMode?: {
+    baseHost: string;
+    ens?: { chainId: number; parents?: readonly string[]; offchain?: Readonly<Record<string, EnsOffchainPin>> };
+  };
   /**
    * Serve ONE project at the root of the host, instead of the whole namespace. Every path is a path
    * inside the project. By default it follows `latest`; name a `tag` or `version` to pin it.

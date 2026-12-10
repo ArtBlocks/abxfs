@@ -393,7 +393,9 @@ layer works on its own.
   names before the redirect, and the project's own host is filtered as always. A gateway may also list parents
   (`hostMode.ens.parents`): `https://<label>.<parent>.<content domain>/` reads `<label>.<parent>.eth`'s record the same
   way, one level deep only, with the subject `ens:<chain>:<label>.<parent>.eth`. A host with a dot in its label part is
-  that and nothing else, so a project or root host never reads as a subname.
+  that and nothing else, so a project or root host never reads as a subname. For a listed parent whose subnames live
+  on an L2, a gateway may pin CCIP-Read (`hostMode.ens.offchain`): a lookup is followed only when the parent's
+  configured resolver raised it, and only over https to one configured host. No name can choose a URL to fetch.
 
 ## Tests
 

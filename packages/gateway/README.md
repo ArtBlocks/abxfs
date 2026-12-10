@@ -64,6 +64,9 @@ redirecting, so a name never sends visitors to a project an org or project allow
 `--ens-parents tinyuri` (`hostMode.ens.parents`), one level of subnames works the same way:
 `https://<label>.tinyuri.<content domain>/` through `<label>.tinyuri.eth`'s record, filtered as
 `ens:<chain>:<label>.tinyuri.eth`. Each parent needs its own wildcard DNS and certificate (`*.tinyuri.<content domain>`).
+A parent whose subnames live on an L2 is read with `--ens-offchain tinyuri=<resolver>@<host>` (`hostMode.ens.offchain`):
+CCIP-Read is followed only for lookups that resolver raises and only over https to that host, redirects refused; a
+failed fetch is an uncached 503. Every other read keeps CCIP-Read off.
 
 You provide wildcard DNS for `*.<content domain>` and a wildcard certificate in front of the gateway (Caddy
 with a DNS challenge, a load balancer, a CDN). Use a domain that holds nothing else, and ideally a separate
@@ -217,6 +220,7 @@ const gateway = createGateway({
 | `--content-domain` / `ABXFS_CONTENT_DOMAIN` | Serve per-project origins under this host (`host[:port]`). |
 | `--ens <network>` / `ABXFS_ENS_CHAIN` | With `--content-domain`, also answer ENS short links: `<label>.<content domain>` redirects to the project `<label>.eth`'s `io.abx.fs` text record names on this ENS network (`ethereum`, or `sepolia`), at its latest version. The network must be among those served. Off by default: any label that is not a project or root host then costs an ENS read (remembered 30 s). See "ENS short links" below. |
 | `--ens-parents <name>,…` / `ABXFS_ENS_PARENTS` | With `--ens`, also answer one level of subnames of these parents (single labels: `tinyuri` for `tinyuri.eth`): `<label>.tinyuri.<content domain>` redirects through `<label>.tinyuri.eth`'s record. List only parents you trust; the parent's owner controls every subname's record. |
+| `--ens-offchain <parent>=<resolver>@<host>,…` / `ABXFS_ENS_OFFCHAIN` | With `--ens-parents`, follow CCIP-Read for that parent's subnames (records on an L2): only lookups `<resolver>` raises, only `https://<host>/…`, redirects refused. |
 | `--port`, `--host` / `PORT`, `HOST` | Default `8080` on `127.0.0.1`. The host is an IP address (`0.0.0.0`, `::`) or a host name. |
 | `--deny`, `--allow` / `ABXFS_DENYLIST`, `ABXFS_ALLOWLIST` | Filter files. |
 | `--allow-orgs` / `ABXFS_ALLOW_ORGS` | Serve only these orgs: addresses or a file of them. |
