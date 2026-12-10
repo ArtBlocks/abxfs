@@ -390,7 +390,10 @@ layer works on its own.
   ENS app or any tool that writes ENS records. Only a label that is a hostname and that ENSIP-15 leaves unchanged
   (`a-z0-9-`, no hyphen at either end, no `--` as the 3rd and 4th characters) has a short link, and a label shaped like
   a project or root host is always that. A filter sees `ens:<chain>:<label>.eth` with the project and org the record
-  names before the redirect, and the project's own host is filtered as always.
+  names before the redirect, and the project's own host is filtered as always. A gateway may also list parents
+  (`hostMode.ens.parents`): `https://<label>.<parent>.<content domain>/` reads `<label>.<parent>.eth`'s record the same
+  way, one level deep only, with the subject `ens:<chain>:<label>.<parent>.eth`. A host with a dot in its label part is
+  that and nothing else, so a project or root host never reads as a subname.
 
 ## Tests
 

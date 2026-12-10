@@ -9,6 +9,10 @@
  * where it points, and nothing on the ABX FS side records, approves or indexes it. ABX FS does not write records:
  * the name's owner sets this one in the ENS app or any tool that writes ENS records.
  *
+ * A subname links the same way: `my-project.tinyuri.eth` with its own `io.abx.fs` record (on ENSv2, a record written
+ * for the full name on the parent's resolver). A gateway that lists `tinyuri` as a parent serves it at
+ * `https://my-project.tinyuri.<content domain>/`.
+ *
  * Reads go through the ENS Universal Resolver with CCIP-Read OFF, so a name resolves only from chain state: an offchain
  * resolver would otherwise make every request fetch from a URL the name's owner chooses. The name's chain is the ENS
  * deployment's (Ethereum or its testnet); the project's chain is whatever the record says.

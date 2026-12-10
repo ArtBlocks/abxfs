@@ -20,7 +20,7 @@ export interface ServerOptions {
    * hosts (a load balancer probing by IP, or the bare domain). `ens` as given to the handler: an ENS short-link host
    * belongs to the handler too (it redirects).
    */
-  hostMode?: { baseHost: string; ens?: { chainId: number } };
+  hostMode?: { baseHost: string; ens?: { chainId: number; parents?: readonly string[] } };
   /** Sent as `access-control-allow-origin` when set. Off by default: it widens who can read what. */
   cors?: string;
   /** Called once per request with method, path, status and milliseconds. */
@@ -60,7 +60,10 @@ export function createGatewayServer(options: ServerOptions): Server {
       }
 
       const onContentHost = options.hostMode
-        ? parseContentHost(req.headers.host, options.hostMode.baseHost.toLowerCase(), { ens: Boolean(options.hostMode.ens) }) !== null
+        ? parseContentHost(req.headers.host, options.hostMode.baseHost.toLowerCase(), {
+            ens: Boolean(options.hostMode.ens),
+            ensParents: options.hostMode.ens?.parents ?? [],
+          }) !== null
         : false;
 
       if (url.pathname === "/healthz" && !onContentHost) {
@@ -71,7 +74,10 @@ export function createGatewayServer(options: ServerOptions): Server {
         status = 200;
         const body = options.hostMode
           ? `ABX FS gateway\n\n  https://<chain>-<org>-<id>.${options.hostMode.baseHost}/\n  https://<chain>-<root>.${options.hostMode.baseHost}/\n` +
-            (options.hostMode.ens ? `  https://<name>.${options.hostMode.baseHost}/   (redirects to the project <name>.eth links to)\n` : "")
+            (options.hostMode.ens ? `  https://<name>.${options.hostMode.baseHost}/   (redirects to the project <name>.eth links to)\n` : "") +
+            (options.hostMode.ens?.parents ?? [])
+              .map((p) => `  https://<name>.${p}.${options.hostMode!.baseHost}/   (redirects to the project <name>.${p}.eth links to)\n`)
+              .join("")
           : `ABX FS gateway\n\n  ${base}/p/<chainId>/<org>/<tokenId>/latest/…\n  ${base}/cid/<chainId>/<root>/…\n`;
         return send(res, 200, { "content-type": "text/plain; charset=utf-8" }, body, req.method);
       }

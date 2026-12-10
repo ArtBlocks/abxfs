@@ -29,6 +29,7 @@ Check what a name points at with the CLI:
 
 ```bash
 abxfs ens show abxfs.eth --ens-chain ethereum
+abxfs ens show my-project.tinyuri.eth --ens-chain ethereum
 ```
 
 ## How it works
@@ -43,9 +44,18 @@ decides where it points, and can change or clear it at any time. A changed recor
 ## Which names have a short link
 
 A short link is one hostname label, so only `<label>.eth` names whose label is lowercase letters, digits and
-hyphens qualify: no subnames, no emoji or non-Latin labels, no hyphen at either end, and no `--` as the 3rd and 4th
-characters. A label shaped like a project or raw-content host (`8453-<org>-<id>`) is always that host, never a name.
-A name whose registration expires stops resolving, and its short link answers `404`.
+hyphens qualify: no emoji or non-Latin labels, no hyphen at either end, and no `--` as the 3rd and 4th characters. A
+label shaped like a project or raw-content host (`8453-<org>-<id>`) is always that host, never a name. A name whose
+registration expires stops resolving, and its short link answers `404`.
+
+## Subnames
+
+A gateway can also answer one level of subnames under parents it lists: a gateway that lists `tinyuri` redirects
+`https://my-project.tinyuri.<content domain>/` through `my-project.tinyuri.eth`'s `io.abx.fs` record, set as above.
+Both labels follow the rules above, and deeper names (`a.b.tinyuri.eth`) have no short link. A gateway lists only
+parents whose owner it trusts to name projects, since whoever controls the parent's records controls every subname's.
+On ENSv2, a subname can be pure data: a record written for the full name on the parent's resolver, with no registration
+of its own.
 
 ## What to know before you link
 

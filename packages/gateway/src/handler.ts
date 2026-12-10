@@ -10,7 +10,7 @@
  * same result. There is no second parser to disagree with it. An ENS short link's project comes from its record,
  * parsed by the SDK's `parseEnsProjectRecord` alone.
  */
-import { contentLabel, parseContentHost, registerWebCodecs } from "@artblocks/abxfs-sdk";
+import { contentLabel, isEnsHostLabel, parseContentHost, registerWebCodecs } from "@artblocks/abxfs-sdk";
 
 import {
   parseGatewayPath,
@@ -75,6 +75,12 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
 
   const baseHost = options.hostMode ? normalizeBaseHost(options.hostMode.baseHost) : null;
   const ensChainId = options.hostMode?.ens?.chainId;
+  const ensParents = [...(options.hostMode?.ens?.parents ?? [])];
+  for (const parent of ensParents) {
+    if (typeof parent !== "string" || !isEnsHostLabel(parent)) {
+      throw new Error(`createGateway: hostMode.ens.parents takes single labels such as "tinyuri" (for tinyuri.eth), got ${JSON.stringify(parent)}`);
+    }
+  }
   const basePath = normalizeBase(options.pathMode?.basePath ?? "/g");
   const fixedProject = options.project ? normalizeProject(options.project) : null;
   const lookup =
@@ -103,7 +109,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
     const { segments } = splitPathname(url.pathname);
 
     if (baseHost) {
-      const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined });
+      const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined, ensParents });
       if (!parsed) throw new GatewayError("not found", 404);
       if (parsed.kind === "ens") return { ens: parsed.name };
       const subpath = parseSubpath(segments);

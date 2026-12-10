@@ -76,8 +76,12 @@ export interface GatewayOptions {
    * served). It never serves the project itself: the name's owner can repoint it, and a project served on the alias
    * would leave its storage there for the next. Off unless set: each unknown label costs an ENS read, which a project
    * or root host never does.
+   *
+   * `ens.parents` also answers subnames of these names: with `["tinyuri"]`, `<label>.tinyuri.<baseHost>` redirects
+   * through `<label>.tinyuri.eth`'s record, the same way. Every other two-label host stays a 404. Each parent needs its
+   * own wildcard certificate (`*.tinyuri.<baseHost>`).
    */
-  hostMode?: { baseHost: string; ens?: { chainId: number } };
+  hostMode?: { baseHost: string; ens?: { chainId: number; parents?: readonly string[] } };
   /**
    * Serve ONE project at the root of the host, instead of the whole namespace. Every path is a path
    * inside the project. By default it follows `latest`; name a `tag` or `version` to pin it.

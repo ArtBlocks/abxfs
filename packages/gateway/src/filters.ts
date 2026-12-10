@@ -2,7 +2,7 @@
  * Ready-made filters, and the one rule they share.
  *
  * A policy here is a list of **subjects** — `project:<chain>:<org>:<id>`, `org:<chain>:<org>`,
- * `root:<cid>`, `ens:<chain>:<label>.eth` — one per line. Those are the only things a URL can name, so they are the
+ * `root:<cid>`, `ens:<chain>:<label>.eth` (or `<label>.<parent>.eth`) — one per line. Those are the only things a URL can name, so they are the
  * only things a gateway can refuse. An ENS short link names its `ens:` subject and the project its record points at;
  * listing an `ens:` subject in an ALLOW list admits only the redirect, since the project's own host is filtered without
  * the name and must be allowed on its own.

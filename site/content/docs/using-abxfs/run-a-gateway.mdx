@@ -125,8 +125,17 @@ parse is a `404` with no read, while any other label is an ENS read (remembered 
 miss is a `404` with `s-maxage=30`). Records are read through the ENS Universal Resolver with CCIP-Read off, so an
 offchain resolver is never fetched from.
 
+```bash
+abxfs-gateway --content-domain content.example --ens ethereum --ens-parents tinyuri    # or ABXFS_ENS_PARENTS=tinyuri
+```
+
+`--ens-parents` (a comma-separated list of single labels) also answers one level of subnames:
+`https://my-project.tinyuri.content.example/` redirects through `my-project.tinyuri.eth`'s record, in the same way.
+List only parents you trust, since a parent's owner controls every subname's record. A wildcard certificate covers one
+level, so each parent needs its own wildcard DNS and certificate (`*.tinyuri.content.example`).
+
 A short link is the one host that names no chain: the ENS network is yours to choose, and the record names the
-project's chain. Its filter subjects are the name (`ens:<chain>:<label>.eth`) together with the project and org the
+project's chain. Its filter subjects are the name (`ens:<chain>:<label>.eth`, or `ens:<chain>:<label>.<parent>.eth`) together with the project and org the
 record points at, all in one filter call before the redirect, so no name sends visitors to a project `--allow-orgs` or
 a project allowlist leaves out, and the project's own host is filtered as always. An `ens:` subject in an **allow**
 list admits only the redirect: the project's own host is filtered without the name, so the project must be allowed
@@ -149,6 +158,7 @@ project:<chainId>:<org>:<id>   # one project
 org:<chainId>:<org>            # every project URL under an org
 root:0x…cid…                   # one piece of content, whatever points at it
 ens:<chainId>:<label>.eth      # one ENS short link, wherever it points (with --ens)
+ens:<chainId>:<label>.<parent>.eth   # one subname short link (with --ens-parents)
 ```
 
 Refusal is a **451**. A request may be checked more than once (with what the URL names, then with the root it

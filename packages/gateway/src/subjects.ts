@@ -10,6 +10,7 @@
  *   org:<chainId>:<org>                  an org's namespace: every project URL under it
  *   root:<0x…32 bytes>                   one specific root CID, whoever points at it
  *   ens:<chainId>:<label>.eth            an ENS short link (`<label>.<content domain>`), wherever it points
+ *   ens:<chainId>:<label>.<parent>.eth   one under a listed parent (`<label>.<parent>.<content domain>`)
  *
  * An ENS short link only redirects, and implicates its `ens:` subject AND the project its record points at (with
  * that project's org): the handler reads the record before the filter call, so a name is not redirected to a project
@@ -70,8 +71,9 @@ const ROOT_RE = /^0x[0-9a-f]{64}$/;
 const ADDRESS = "0x[0-9a-f]{40}";
 const PROJECT_RE = new RegExp(`^([1-9][0-9]{0,9}):(${ADDRESS}):(0|[1-9][0-9]{0,77})$`);
 const ORG_RE = new RegExp(`^([1-9][0-9]{0,9}):(${ADDRESS})$`);
-/** The names a short link can be: the label rules of `ensNameForLabel` in the SDK. */
-const ENS_RE = /^([1-9][0-9]{0,9}):([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.eth$/;
+/** The names a short link can be: `<label>.eth` or `<label>.<parent>.eth`, each label as `isEnsHostLabel` in the SDK. */
+const ENS_LABEL_RE = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const ENS_RE = new RegExp(`^([1-9][0-9]{0,9}):(?:(${ENS_LABEL_RE})\\.)?(${ENS_LABEL_RE})\\.eth$`);
 
 /** Validate a subject string arriving from an untrusted source. */
 export function isValidSubject(subject: string): boolean {
@@ -80,7 +82,7 @@ export function isValidSubject(subject: string): boolean {
   if (subject.startsWith("org:")) return ORG_RE.test(subject.slice(4).toLowerCase());
   if (subject.startsWith("ens:")) {
     const m = ENS_RE.exec(subject.slice(4).toLowerCase());
-    return m !== null && m[2]!.slice(2, 4) !== "--";
+    return m !== null && (m[2] === undefined || m[2].slice(2, 4) !== "--") && m[3]!.slice(2, 4) !== "--";
   }
   return false;
 }

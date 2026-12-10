@@ -60,7 +60,10 @@ project's. The label must be a hostname label that ENSIP-15 leaves unchanged (`a
 `--` as its 3rd and 4th characters), and one shaped like a project or root host is always that host. The record is read
 through the Universal Resolver with CCIP-Read off and remembered for 30 seconds, found or not; a missing or malformed
 record is a 404. The filter is asked with `ens:<chain>:<label>.eth` and the project and org the record points at before
-redirecting, so a name never sends visitors to a project an org or project allowlist leaves out.
+redirecting, so a name never sends visitors to a project an org or project allowlist leaves out. With
+`--ens-parents tinyuri` (`hostMode.ens.parents`), one level of subnames works the same way:
+`https://<label>.tinyuri.<content domain>/` through `<label>.tinyuri.eth`'s record, filtered as
+`ens:<chain>:<label>.tinyuri.eth`. Each parent needs its own wildcard DNS and certificate (`*.tinyuri.<content domain>`).
 
 You provide wildcard DNS for `*.<content domain>` and a wildcard certificate in front of the gateway (Caddy
 with a DNS challenge, a load balancer, a CDN). Use a domain that holds nothing else, and ideally a separate
@@ -179,7 +182,7 @@ root:0x…64 hex…
 | `project:<chain>:<org>:<id>` | that project's URLs |
 | `org:<chain>:<org>` | every project URL under the org. **Not** its content by raw CID. |
 | `root:<cid>` | that content, whatever points at it |
-| `ens:<chain>:<label>.eth` | that ENS short link, wherever it points. In an **allow** list it admits only the redirect: the project's own host is filtered without the name, so the project must be allowed too. |
+| `ens:<chain>:<label>.eth`, `ens:<chain>:<label>.<parent>.eth` | that ENS short link, wherever it points. In an **allow** list it admits only the redirect: the project's own host is filtered without the name, so the project must be allowed too. |
 
 A request is refused if **any** subject it names is listed. Refusal is **451**, answered before the
 chain is read, so a refused request costs nothing. A malformed line is reported and skipped; if the
@@ -213,6 +216,7 @@ const gateway = createGateway({
 | `--chains` / `ABXFS_CHAINS` | Network names (as the deployments page gives them) or chain ids, comma separated. Default (or blank): every canonical chain, or with `--project` the project's own chain. A value that names none (`,`) is refused, and so is one that leaves out `--project`'s chain. |
 | `--content-domain` / `ABXFS_CONTENT_DOMAIN` | Serve per-project origins under this host (`host[:port]`). |
 | `--ens <network>` / `ABXFS_ENS_CHAIN` | With `--content-domain`, also answer ENS short links: `<label>.<content domain>` redirects to the project `<label>.eth`'s `io.abx.fs` text record names on this ENS network (`ethereum`, or `sepolia`), at its latest version. The network must be among those served. Off by default: any label that is not a project or root host then costs an ENS read (remembered 30 s). See "ENS short links" below. |
+| `--ens-parents <name>,…` / `ABXFS_ENS_PARENTS` | With `--ens`, also answer one level of subnames of these parents (single labels: `tinyuri` for `tinyuri.eth`): `<label>.tinyuri.<content domain>` redirects through `<label>.tinyuri.eth`'s record. List only parents you trust; the parent's owner controls every subname's record. |
 | `--port`, `--host` / `PORT`, `HOST` | Default `8080` on `127.0.0.1`. The host is an IP address (`0.0.0.0`, `::`) or a host name. |
 | `--deny`, `--allow` / `ABXFS_DENYLIST`, `ABXFS_ALLOWLIST` | Filter files. |
 | `--allow-orgs` / `ABXFS_ALLOW_ORGS` | Serve only these orgs: addresses or a file of them. |
