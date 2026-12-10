@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {console2} from "forge-std/Script.sol";
 
@@ -45,7 +45,7 @@ contract DeployShortLinkRegistry is LocalChain {
     /// @notice The reviewed build. `test/DeployShortLinkRegistry.t.sol` fails when the creation code drifts from it, and
     ///         `runWith` refuses to broadcast anything else off a local chain. Re-pin deliberately, before a deployment.
     function pinnedCreationCodeHash() public pure returns (bytes32) {
-        return 0xf0f43c00c16dc7ae7584fd047a267b95d01ca1fd4797646c9bfd368de8bc05c9;
+        return 0x0a60de0b1f47cecfd84243dbbd43ef34f16e9a480ff13ba3d6fa850c7fa92cd2;
     }
 
     /// @notice Reverts `UnexpectedCreationCode` unless `h` is `pinnedCreationCodeHash()`.

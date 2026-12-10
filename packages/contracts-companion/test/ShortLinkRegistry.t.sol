@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {ShortLinkRegistry} from "../src/ShortLinkRegistry.sol";
+import {IShortLinkRegistry} from "../src/interfaces/IShortLinkRegistry.sol";
 
 contract ShortLinkRegistryTest is Test {
     ShortLinkRegistry registry;
@@ -13,10 +14,6 @@ contract ShortLinkRegistryTest is Test {
     address constant ORG = 0x2380EcC56B74eccb52F6AeAC7590024C9E7Fe8FE;
     address constant ORG2 = address(0x0726);
     uint64 constant BASE = 8453;
-
-    event LinkIssued(bytes32 indexed labelHash, string label, uint64 chainId, address indexed org, uint256 tokenId);
-    event LinkRepointed(bytes32 indexed labelHash, string label, uint64 chainId, address indexed org, uint256 tokenId);
-    event LinkRevoked(bytes32 indexed labelHash, string label);
 
     function setUp() public {
         registry = new ShortLinkRegistry(OWNER);
@@ -40,42 +37,42 @@ contract ShortLinkRegistryTest is Test {
 
     function test_constructorSetsOwnerAndRefusesZero() public {
         assertEq(registry.owner(), OWNER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableInvalidOwner.selector, address(0)));
         new ShortLinkRegistry(address(0));
     }
 
     function test_onlyOwnerManagesIssuers() public {
         vm.prank(STRANGER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, STRANGER));
         registry.setIssuer(STRANGER, true);
         vm.prank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, ISSUER));
         registry.setIssuer(STRANGER, true);
 
         vm.prank(OWNER);
         registry.setIssuer(ISSUER, false);
         assertFalse(registry.isIssuer(ISSUER));
         vm.prank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.NotIssuer.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.UnauthorizedIssuer.selector, ISSUER));
         registry.issue("a", BASE, ORG, 1);
     }
 
     function test_ownerIsNotAnIssuerByDefault() public {
         vm.prank(OWNER);
-        vm.expectRevert(ShortLinkRegistry.NotIssuer.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.UnauthorizedIssuer.selector, OWNER));
         registry.issue("a", BASE, ORG, 1);
     }
 
     function test_ownershipHandoverIsTwoStep() public {
         vm.prank(STRANGER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, STRANGER));
         registry.transferOwnership(STRANGER);
 
         vm.prank(OWNER);
         registry.transferOwnership(address(0xB0B));
         assertEq(registry.owner(), OWNER);
         vm.prank(STRANGER);
-        vm.expectRevert(ShortLinkRegistry.NotPendingOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, STRANGER));
         registry.acceptOwnership();
 
         vm.prank(address(0xB0B));
@@ -83,7 +80,7 @@ contract ShortLinkRegistryTest is Test {
         assertEq(registry.owner(), address(0xB0B));
         assertEq(registry.pendingOwner(), address(0));
         vm.prank(OWNER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, OWNER));
         registry.revoke("a");
     }
 
@@ -93,10 +90,10 @@ contract ShortLinkRegistryTest is Test {
         registry.transferOwnership(address(0));
         vm.stopPrank();
         vm.prank(address(0xB0B));
-        vm.expectRevert(ShortLinkRegistry.NotPendingOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, address(0xB0B)));
         registry.acceptOwnership();
         vm.prank(address(0));
-        vm.expectRevert(ShortLinkRegistry.NotPendingOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, address(0)));
         registry.acceptOwnership();
         assertEq(registry.owner(), OWNER);
     }
@@ -106,7 +103,7 @@ contract ShortLinkRegistryTest is Test {
     function test_issueCreatesLinkAndReverseLabel() public {
         assertTrue(registry.available("my-awesome-project"));
         vm.expectEmit(true, true, false, true, address(registry));
-        emit LinkIssued(keccak256("my-awesome-project"), "my-awesome-project", BASE, ORG, 1);
+        emit IShortLinkRegistry.LinkIssued(keccak256("my-awesome-project"), "my-awesome-project", BASE, ORG, 1);
         _issue("my-awesome-project", ORG, 1);
         _assertLink("my-awesome-project", BASE, ORG, 1);
         assertEq(registry.labelOf(BASE, ORG, 1), "my-awesome-project");
@@ -116,7 +113,7 @@ contract ShortLinkRegistryTest is Test {
     function test_issueRefusesTakenLabel() public {
         _issue("taken", ORG, 1);
         vm.prank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.LabelTaken.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.LabelTaken.selector, "taken"));
         registry.issue("taken", BASE, ORG, 2);
         _assertLink("taken", BASE, ORG, 1);
     }
@@ -125,7 +122,7 @@ contract ShortLinkRegistryTest is Test {
     function test_issueRefusesSecondLabelForProject() public {
         _issue("first", ORG, 1);
         vm.prank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.ProjectHasLabel.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.ProjectHasLabel.selector, BASE, ORG, 1));
         registry.issue("second", BASE, ORG, 1);
         assertTrue(registry.available("second"));
     }
@@ -143,9 +140,9 @@ contract ShortLinkRegistryTest is Test {
 
     function test_issueRefusesZeroChainOrOrg() public {
         vm.startPrank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.InvalidProject.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.InvalidProject.selector, 0, ORG, 1));
         registry.issue("a", 0, ORG, 1);
-        vm.expectRevert(ShortLinkRegistry.InvalidProject.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.InvalidProject.selector, BASE, address(0), 1));
         registry.issue("a", BASE, address(0), 1);
         vm.stopPrank();
     }
@@ -159,7 +156,7 @@ contract ShortLinkRegistryTest is Test {
 
     function test_strangerCannotIssue() public {
         vm.prank(STRANGER);
-        vm.expectRevert(ShortLinkRegistry.NotIssuer.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.UnauthorizedIssuer.selector, STRANGER));
         registry.issue("a", BASE, ORG, 1);
     }
 
@@ -168,7 +165,7 @@ contract ShortLinkRegistryTest is Test {
     function test_revokeTakesLinkDownAndKeepsItFromIssuers() public {
         _issue("gone", ORG, 1);
         vm.expectEmit(true, false, false, true, address(registry));
-        emit LinkRevoked(keccak256("gone"), "gone");
+        emit IShortLinkRegistry.LinkRevoked(keccak256("gone"), "gone");
         vm.prank(OWNER);
         registry.revoke("gone");
 
@@ -176,10 +173,10 @@ contract ShortLinkRegistryTest is Test {
         assertEq(registry.labelOf(BASE, ORG, 1), "");
         assertFalse(registry.available("gone"));
         vm.startPrank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.LabelTaken.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.LabelTaken.selector, "gone"));
         registry.issue("gone", BASE, ORG2, 9);
         // The revoked project cannot be handed a fresh label by an issuer either.
-        vm.expectRevert(ShortLinkRegistry.ProjectHasLabel.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.ProjectHasLabel.selector, BASE, ORG, 1));
         registry.issue("other", BASE, ORG, 1);
         vm.stopPrank();
     }
@@ -187,15 +184,15 @@ contract ShortLinkRegistryTest is Test {
     function test_onlyOwnerRevokes() public {
         _issue("a", ORG, 1);
         vm.prank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, ISSUER));
         registry.revoke("a");
     }
 
     function test_revokeRefusesUnissuedOrInvalidLabel() public {
         vm.startPrank(OWNER);
-        vm.expectRevert(ShortLinkRegistry.LabelNotIssued.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.LabelNotIssued.selector, "never"));
         registry.revoke("never");
-        vm.expectRevert(ShortLinkRegistry.InvalidLabel.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.InvalidLabel.selector, "Never"));
         registry.revoke("Never");
         vm.stopPrank();
     }
@@ -205,7 +202,7 @@ contract ShortLinkRegistryTest is Test {
     function test_repointMovesLabelAndFreesPreviousProject() public {
         _issue("moved", ORG, 1);
         vm.expectEmit(true, true, false, true, address(registry));
-        emit LinkRepointed(keccak256("moved"), "moved", BASE, ORG2, 7);
+        emit IShortLinkRegistry.LinkRepointed(keccak256("moved"), "moved", BASE, ORG2, 7);
         vm.prank(OWNER);
         registry.repoint("moved", BASE, ORG2, 7);
 
@@ -230,7 +227,7 @@ contract ShortLinkRegistryTest is Test {
         _issue("a", ORG, 1);
         _issue("b", ORG, 2);
         vm.prank(OWNER);
-        vm.expectRevert(ShortLinkRegistry.ProjectHasLabel.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.ProjectHasLabel.selector, BASE, ORG, 2));
         registry.repoint("a", BASE, ORG, 2);
         _assertLink("a", BASE, ORG, 1);
     }
@@ -238,12 +235,12 @@ contract ShortLinkRegistryTest is Test {
     function test_repointRefusesUnissuedOrInvalidAndStrangers() public {
         _issue("a", ORG, 1);
         vm.prank(ISSUER);
-        vm.expectRevert(ShortLinkRegistry.NotOwner.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.OwnableUnauthorizedAccount.selector, ISSUER));
         registry.repoint("a", BASE, ORG2, 1);
         vm.startPrank(OWNER);
-        vm.expectRevert(ShortLinkRegistry.LabelNotIssued.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.LabelNotIssued.selector, "never"));
         registry.repoint("never", BASE, ORG2, 1);
-        vm.expectRevert(ShortLinkRegistry.InvalidProject.selector);
+        vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.InvalidProject.selector, BASE, address(0), 1));
         registry.repoint("a", BASE, address(0), 1);
         vm.stopPrank();
     }
@@ -259,7 +256,7 @@ contract ShortLinkRegistryTest is Test {
         for (uint256 i; i < bad.length; ++i) {
             assertFalse(registry.available(bad[i]), bad[i]);
             vm.prank(ISSUER);
-            vm.expectRevert(ShortLinkRegistry.InvalidLabel.selector);
+            vm.expectRevert(abi.encodeWithSelector(IShortLinkRegistry.InvalidLabel.selector, bad[i]));
             registry.issue(bad[i], BASE, ORG, i);
         }
     }
