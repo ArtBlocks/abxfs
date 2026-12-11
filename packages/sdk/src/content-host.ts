@@ -30,7 +30,9 @@
  * A gateway may also serve ENS short links, `https://<label>.<content domain>/` for `<label>.eth` (`ens.ts`). That form
  * is opt-in (`{ ens: true }`) and parsed LAST: a label shaped like a project or a root is always that, never a name.
  * It is the one host that names no chain: the gateway reads the name on the ENS chain it was configured with, and the
- * name's `io.abx.fs` record names the project's chain.
+ * name's `io.abx.fs` record names the project's chain. A gateway may also list parent names (`{ ensParents:
+ * ["tinyuri"] }`): then `https://<label>.tinyuri.<content domain>/` stands for `<label>.tinyuri.eth`. Only listed
+ * parents parse, so every other two-label host stays a 404.
  */
 import type { Address } from "viem";
 
@@ -48,12 +50,20 @@ export type ParsedContentLabel =
   | { kind: "project"; chainId: number; org: Address; tokenId: bigint; version?: number }
   | { kind: "root"; chainId: number; rootCid: AbxfsCid };
 
-/** An ENS short link: `name` is `<label>.eth`. Only when parsing with `{ ens: true }`. */
+/**
+ * An ENS short link: `name` is `<label>.eth`, or `<label>.<parent>.eth` under a listed parent. Only when parsing with
+ * `{ ens: true }`.
+ */
 export type ParsedEnsLabel = { kind: "ens"; name: string };
 
 export interface ContentHostOptions {
   /** Also parse ENS short links (`<label>.<content domain>` for `<label>.eth`). Off unless asked for. */
   ens?: boolean;
+  /**
+   * With `ens`, also parse `<label>.<parent>.<content domain>` as `<label>.<parent>.eth` for these parents (single
+   * labels, e.g. `tinyuri` for `tinyuri.eth`).
+   */
+  ensParents?: readonly string[];
 }
 
 const MAX_CHAIN_DIGITS = 10;
@@ -72,26 +82,65 @@ const ROOT_LABEL = new RegExp(`^([1-9][0-9]{0,${MAX_CHAIN_DIGITS - 1}})-([a-z2-7
  */
 const ENS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+/** Whether `label` is one ENS label that is also one hostname label, and that ENSIP-15 leaves unchanged. */
+export function isEnsHostLabel(label: string): boolean {
+  return ENS_LABEL.test(label) && label.slice(2, 4) !== "--";
+}
+
 /** The `.eth` name a short-link label stands for, or null when the label cannot be one. */
 export function ensNameForLabel(label: string): string | null {
-  if (!ENS_LABEL.test(label) || label.slice(2, 4) === "--") return null;
+  if (!isEnsHostLabel(label)) return null;
   if (PROJECT_LABEL.test(label) || ROOT_LABEL.test(label)) return null;
   return `${label}.eth`;
 }
 
 /**
- * The short-link label for an ENS name: `abxfs` for `abxfs.eth`. Throws for a name that has no short link: a
- * subname, another TLD, anything outside `a-z0-9-` (a gateway never serves it), or one shaped like a project or root.
+ * The short-link host prefix for an ENS name: `abxfs` for `abxfs.eth`, `my-project.tinyuri` for
+ * `my-project.tinyuri.eth`. A subname has a short link only on a gateway that lists its parent. Throws for a name that
+ * has none: a deeper subname, another TLD, a label outside `a-z0-9-` (a gateway never serves it), or a `<label>.eth`
+ * shaped like a project or root host.
  */
 export function ensContentLabel(name: string): string {
-  const m = /^([^.]+)\.eth$/.exec(name);
-  if (!m || ensNameForLabel(m[1]!) === null) {
+  const m = /^(?:([^.]+)\.)?([^.]+)\.eth$/.exec(name);
+  const ok = m && (m[1] === undefined ? ensNameForLabel(m[2]!) !== null : isEnsHostLabel(m[1]) && isEnsHostLabel(m[2]!));
+  if (!ok) {
     throw new Error(
-      `${JSON.stringify(name)} has no short link: only <label>.eth names whose label is lowercase letters, digits and hyphens ` +
-        "(no hyphen at either end, no '--' as the 3rd and 4th characters) are served",
+      `${JSON.stringify(name)} has no short link: only <label>.eth and <label>.<parent>.eth names whose labels are lowercase ` +
+        "letters, digits and hyphens (no hyphen at either end, no '--' as the 3rd and 4th characters) are served",
     );
   }
-  return m[1]!;
+  return name.slice(0, -".eth".length);
+}
+
+/**
+ * A project title as a short-link label: `My awesome project!` becomes `my-awesome-project`. Accents are dropped,
+ * every other run of characters outside `a-z0-9` becomes one hyphen, and the result is cut to `maxLength` (at most
+ * 63). Null when nothing is left (an all-emoji or non-Latin title).
+ */
+export function ensLabelFromTitle(title: string, maxLength = MAX_LABEL): string | null {
+  const max = Math.min(Math.max(1, Math.floor(maxLength)), MAX_LABEL);
+  const slug = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, max)
+    .replace(/-+$/, "");
+  return slug === "" ? null : slug;
+}
+
+/**
+ * The `n`th candidate for a label that may be taken: `base` for 1, then `base-2`, `base-3`, …, cutting `base` so the
+ * result still fits 63 characters. Throws for a `base` that is not a label or an `n` below 1.
+ */
+export function ensLabelCandidate(base: string, n: number): string {
+  if (!isEnsHostLabel(base)) throw new Error(`not a short-link label: ${JSON.stringify(base)}`);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`candidate number must be 1 or more, got ${n}`);
+  if (n === 1) return base;
+  const suffix = `-${n}`;
+  const stem = base.slice(0, MAX_LABEL - suffix.length).replace(/-+$/, "");
+  return `${stem}${suffix}`;
 }
 
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -212,8 +261,8 @@ function parseAddressLabel(label: string): ParsedContentLabel | null {
  * Parse a request `Host` into a project or root, given the content domain it is served under.
  *
  * `baseHost` is the content domain with its port when it has one (`abxfs-content.example`,
- * `localhost:3001`). The host must be EXACTLY one label under it: `a.b.<base>`, `<base>` itself or another
- * domain return `null`. Hostnames are case-insensitive on the wire, so the host is lowercased first: an
+ * `localhost:3001`). The host must be EXACTLY one label under it (or, with `ens` and `ensParents`, a label under a
+ * listed parent): any other `a.b.<base>`, `<base>` itself or another domain return `null`. Hostnames are case-insensitive on the wire, so the host is lowercased first: an
  * uppercase spelling parses as the same project, and only the canonical label (in lowercase) is ever built.
  */
 export function parseContentHost(
@@ -237,8 +286,15 @@ export function parseContentHost(
   const suffix = `.${base}`;
   if (!h.endsWith(suffix)) return null;
   const label = h.slice(0, h.length - suffix.length);
-  if (label.length === 0 || label.includes(".")) return null;
-  return parseContentLabel(label, options);
+  if (label.length === 0) return null;
+  const dot = label.indexOf(".");
+  if (dot < 0) return parseContentLabel(label, options);
+  // `<label>.<parent>`: a short link under a listed parent, and nothing else.
+  if (!options.ens || !options.ensParents?.length) return null;
+  const sub = label.slice(0, dot);
+  const parent = label.slice(dot + 1);
+  if (!isEnsHostLabel(sub) || !isEnsHostLabel(parent) || !options.ensParents.includes(parent)) return null;
+  return { kind: "ens", name: `${sub}.${parent}.eth` };
 }
 
 /** A DNS name (labels of letters, digits, hyphens; no trailing dot) with an optional port. Nothing else may follow `<label>.`. */

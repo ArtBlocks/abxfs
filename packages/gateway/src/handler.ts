@@ -10,7 +10,7 @@
  * same result. There is no second parser to disagree with it. An ENS short link's project comes from its record,
  * parsed by the SDK's `parseEnsProjectRecord` alone.
  */
-import { contentLabel, parseContentHost, registerWebCodecs } from "@artblocks/abxfs-sdk";
+import { assertEnsOffchainPin, contentLabel, isEnsHostLabel, parseContentHost, registerWebCodecs, type EnsOffchainPin } from "@artblocks/abxfs-sdk";
 
 import {
   parseGatewayPath,
@@ -75,6 +75,22 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
 
   const baseHost = options.hostMode ? normalizeBaseHost(options.hostMode.baseHost) : null;
   const ensChainId = options.hostMode?.ens?.chainId;
+  const ensParents = [...(options.hostMode?.ens?.parents ?? [])];
+  for (const parent of ensParents) {
+    if (typeof parent !== "string" || !isEnsHostLabel(parent)) {
+      throw new Error(`createGateway: hostMode.ens.parents takes single labels such as "tinyuri" (for tinyuri.eth), got ${JSON.stringify(parent)}`);
+    }
+  }
+  const ensOffchain = new Map<string, EnsOffchainPin>();
+  for (const [parent, pin] of Object.entries(options.hostMode?.ens?.offchain ?? {})) {
+    if (!ensParents.includes(parent)) throw new Error(`createGateway: hostMode.ens.offchain names ${JSON.stringify(parent)}, which is not in hostMode.ens.parents`);
+    try {
+      assertEnsOffchainPin(pin);
+    } catch (err) {
+      throw new Error(`createGateway: hostMode.ens.offchain.${parent}: ${(err as Error).message}`);
+    }
+    ensOffchain.set(parent, { resolver: pin.resolver, gatewayHost: pin.gatewayHost });
+  }
   const basePath = normalizeBase(options.pathMode?.basePath ?? "/g");
   const fixedProject = options.project ? normalizeProject(options.project) : null;
   const lookup =
@@ -103,7 +119,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
     const { segments } = splitPathname(url.pathname);
 
     if (baseHost) {
-      const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined });
+      const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined, ensParents });
       if (!parsed) throw new GatewayError("not found", 404);
       if (parsed.kind === "ens") return { ens: parsed.name };
       const subpath = parseSubpath(segments);
@@ -146,7 +162,8 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
   async function ensRedirect(name: string, url: URL, request: Request): Promise<Response> {
     const ensChain = lookup(ensChainId!);
     if (!ensChain) throw new GatewayError(`ENS chain ${ensChainId} is not served by this gateway`, 500);
-    const linked = await resolveEnsLink(ensChain, name);
+    const labels = name.split(".");
+    const linked = await resolveEnsLink(ensChain, name, labels.length === 3 ? ensOffchain.get(labels[1]!) : undefined);
     const addressing: Addressing = { kind: "latest", org: linked.org, tokenId: linked.tokenId };
     // The name and where it points, together: an allowlist of orgs or projects judges the project, and a blocked
     // project is not advertised through any name that points at it. Its own host asks again.

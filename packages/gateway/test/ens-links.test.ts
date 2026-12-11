@@ -11,14 +11,16 @@ const state = vi.hoisted(() => ({
   recordReads: 0,
   recordError: null as Error | null,
   projectReads: [] as string[],
+  readOptions: [] as unknown[],
 }));
 
 vi.mock("@artblocks/abxfs-sdk", async (orig) => {
   const real = await orig<typeof import("@artblocks/abxfs-sdk")>();
   return {
     ...real,
-    readEnsProjectRecord: async (_client: unknown, name: string) => {
+    readEnsProjectRecord: async (_client: unknown, name: string, options: unknown) => {
       state.recordReads++;
+      state.readOptions.push(options);
       if (state.recordError) throw state.recordError;
       return state.records.get(name) ?? null;
     },
@@ -80,6 +82,7 @@ beforeEach(() => {
   state.recordReads = 0;
   state.recordError = null;
   state.projectReads.length = 0;
+  state.readOptions.length = 0;
   __resetResolveCaches();
 });
 
@@ -218,9 +221,115 @@ describe("ENS short links and the filter", () => {
 
   it("validates ens: subjects as strictly as the hosts they come from", () => {
     expect(isValidSubject("ens:1:heylinds.eth")).toBe(true);
+    expect(isValidSubject("ens:1:my-project.tinyuri.eth")).toBe(true);
     expect(parseSubject(" ENS:1:HeyLinds.eth ")).toBe("ens:1:heylinds.eth");
-    for (const bad of ["ens:heylinds.eth", "ens:01:heylinds.eth", "ens:1:sub.heylinds.eth", "ens:1:heylinds.xyz", "ens:1:-a.eth", "ens:1:xn--a.eth", "ens:1:.eth"]) {
+    for (const bad of [
+      "ens:heylinds.eth",
+      "ens:01:heylinds.eth",
+      "ens:1:a.sub.heylinds.eth",
+      "ens:1:heylinds.xyz",
+      "ens:1:-a.eth",
+      "ens:1:xn--a.eth",
+      "ens:1:.eth",
+      "ens:1:xn--a.tinyuri.eth",
+      "ens:1:a.xn--b.eth",
+      "ens:1:.tinyuri.eth",
+    ]) {
       expect(isValidSubject(bad), bad).toBe(false);
     }
+  });
+});
+
+describe("ENS short links under a listed parent", () => {
+  const withParents = (extra: Partial<Parameters<typeof createGateway>[0]> = {}) =>
+    gateway({ hostMode: { baseHost: BASE, ens: { chainId: 1, parents: ["tinyuri"] } }, ...extra });
+
+  it("redirects <label>.<parent> through <label>.<parent>.eth's record, path and query kept", async () => {
+    state.records.set("my-project.tinyuri.eth", record(7));
+    const { get, errors } = withParents();
+    const res = await get(`my-project.tinyuri.${BASE}`, "/a.html?x=1");
+    expect(errors).toEqual([]);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(`//${projectHost(7)}/a.html?x=1`);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=0, s-maxage=30");
+    expect(state.projectReads).toEqual([]);
+  });
+
+  it("still answers the parent itself as a .eth short link", async () => {
+    state.records.set("tinyuri.eth", record(9));
+    expect((await withParents().get(`tinyuri.${BASE}`)).headers.get("location")).toBe(`//${projectHost(9)}/`);
+  });
+
+  it("404s an unlisted parent, a deeper name and a subname with no record, reading only the last", async () => {
+    const { get } = withParents();
+    expect((await get(`my-project.other.${BASE}`)).status).toBe(404);
+    expect((await get(`a.my-project.tinyuri.${BASE}`)).status).toBe(404);
+    expect(state.recordReads).toBe(0);
+    const res = await get(`nobody.tinyuri.${BASE}`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toMatch(/s-maxage=30\b/);
+    expect(state.recordReads).toBe(1);
+  });
+
+  it("parses no subname when no parent is listed", async () => {
+    state.records.set("my-project.tinyuri.eth", record(7));
+    expect((await gateway().get(`my-project.tinyuri.${BASE}`)).status).toBe(404);
+    expect(state.recordReads).toBe(0);
+  });
+
+  it("asks the filter with the full name, and a deny line takes one subname down", async () => {
+    state.records.set("my-project.tinyuri.eth", record(7));
+    const seen: string[][] = [];
+    await withParents({ filter: ({ subjects }) => (seen.push(subjects), { allow: true }) }).get(`my-project.tinyuri.${BASE}`);
+    expect(seen).toEqual([[ensSubject(1, "my-project.tinyuri.eth"), `project:84532:${ORG}:7`, `org:84532:${ORG}`]]);
+    const deny = denylistFilter(["ens:1:my-project.tinyuri.eth"]);
+    expect((await withParents({ filter: deny }).get(`my-project.tinyuri.${BASE}`)).status).toBe(451);
+  });
+
+  it("refuses to start with a parent that is not one label", () => {
+    for (const parent of ["tinyuri.eth", "a.b", "-a", "", "Tiny"]) {
+      expect(
+        () => createGateway({ chains: [base, ens], hostMode: { baseHost: BASE, ens: { chainId: 1, parents: [parent] } } }),
+        parent,
+      ).toThrow(/single labels/);
+    }
+  });
+});
+
+describe("ENS short links under a parent read offchain (pinned CCIP-Read)", () => {
+  const PIN = { resolver: "0x00000000000000000000000000000000000000aa", gatewayHost: "ccip.example" } as const;
+  const offchainGateway = () =>
+    gateway({ hostMode: { baseHost: BASE, ens: { chainId: 1, parents: ["tinyuri", "other"], offchain: { tinyuri: PIN } } } });
+
+  it("pins the read for a subname of that parent only", async () => {
+    state.records.set("my-project.tinyuri.eth", record(7));
+    state.records.set("my-project.other.eth", record(7));
+    state.records.set("heylinds.eth", record(7));
+    const { get } = offchainGateway();
+    expect((await get(`my-project.tinyuri.${BASE}`)).headers.get("location")).toBe(`//${projectHost(7)}/`);
+    expect((await get(`my-project.other.${BASE}`)).status).toBe(307);
+    expect((await get(`heylinds.${BASE}`)).status).toBe(307);
+    expect(state.readOptions).toEqual([{ offchain: PIN }, {}, {}]);
+  });
+
+  it("answers a failed fetch at the pinned gateway with a 503 that is not cached", async () => {
+    const { EnsOffchainLookupError } = await import("@artblocks/abxfs-sdk");
+    state.recordError = new EnsOffchainLookupError("offchain lookup through ccip.example failed: ccip.example answered 500");
+    const { get } = offchainGateway();
+    const res = await get(`my-project.tinyuri.${BASE}`);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).not.toMatch(/s-maxage=[1-9]/);
+    state.recordError = null;
+    state.records.set("my-project.tinyuri.eth", record(7));
+    expect((await get(`my-project.tinyuri.${BASE}`)).status).toBe(307);
+    expect(state.recordReads).toBe(2);
+  });
+
+  it("refuses an offchain parent that is not listed, or a bad pin", () => {
+    const make = (offchain: Record<string, unknown>) => () =>
+      createGateway({ chains: [base, ens], hostMode: { baseHost: BASE, ens: { chainId: 1, parents: ["tinyuri"], offchain: offchain as never } } });
+    expect(make({ other: PIN })).toThrow(/not in hostMode\.ens\.parents/);
+    expect(make({ tinyuri: { ...PIN, gatewayHost: "https://ccip.example" } })).toThrow(/offchain\.tinyuri: .*gatewayHost/);
+    expect(make({ tinyuri: { ...PIN, resolver: "0x12" } })).toThrow(/offchain\.tinyuri: .*resolver/);
   });
 });

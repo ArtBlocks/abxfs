@@ -5,7 +5,10 @@ import {
   ENS_PROJECT_RECORD_KEY,
   contentOrigin,
   ensContentLabel,
+  ensLabelCandidate,
+  ensLabelFromTitle,
   ensNameForLabel,
+  isEnsHostLabel,
   formatEnsProjectRecord,
   parseContentHost,
   parseContentLabel,
@@ -94,8 +97,76 @@ describe("short-link hosts", () => {
   it("build from a name, and refuse a name that has none", () => {
     expect(ensContentLabel("heylinds.eth")).toBe("heylinds");
     expect(contentOrigin({ ensName: "heylinds.eth" }, BASE)).toBe("https://heylinds.abxfs.app");
-    for (const name of ["sub.heylinds.eth", "heylinds.xyz", "heylinds", "café.eth", "HeyLinds.eth"]) {
+    for (const name of ["a.sub.heylinds.eth", "heylinds.xyz", "heylinds", "café.eth", "HeyLinds.eth", "a.café.eth", "-a.tinyuri.eth"]) {
       expect(() => ensContentLabel(name), name).toThrow(/has no short link/);
     }
+  });
+});
+
+describe("short-link hosts under a listed parent", () => {
+  const BASE = "abxfs.app";
+  const opts = { ens: true, ensParents: ["tinyuri"] } as const;
+
+  it("parse <label>.<parent> as <label>.<parent>.eth, for listed parents only", () => {
+    expect(parseContentHost(`my-project.tinyuri.${BASE}`, BASE, opts)).toEqual({ kind: "ens", name: "my-project.tinyuri.eth" });
+    expect(parseContentHost(`My-Project.TinyURI.${BASE}`, BASE, opts)).toEqual({ kind: "ens", name: "my-project.tinyuri.eth" });
+    expect(parseContentHost(`my-project.other.${BASE}`, BASE, opts)).toBeNull();
+    expect(parseContentHost(`my-project.tinyuri.${BASE}`, BASE, { ens: true })).toBeNull();
+    expect(parseContentHost(`my-project.tinyuri.${BASE}`, BASE, { ensParents: ["tinyuri"] })).toBeNull();
+  });
+
+  it("keep the parent itself a plain .eth short link", () => {
+    expect(parseContentHost(`tinyuri.${BASE}`, BASE, opts)).toEqual({ kind: "ens", name: "tinyuri.eth" });
+  });
+
+  it("refuse deeper names and labels a name cannot have", () => {
+    for (const host of ["a.b.tinyuri", "-a.tinyuri", "a-.tinyuri", "ab--c.tinyuri", "under_score.tinyuri", ".tinyuri", "a..tinyuri"]) {
+      expect(parseContentHost(`${host}.${BASE}`, BASE, opts), host).toBeNull();
+    }
+  });
+
+  it("allow a project-shaped label under a parent, where it cannot be mistaken for a project host", () => {
+    const project = `8453-${ORG.slice(2)}-0`;
+    expect(parseContentHost(`${project}.tinyuri.${BASE}`, BASE, opts)).toEqual({ kind: "ens", name: `${project}.tinyuri.eth` });
+  });
+
+  it("build from a subname", () => {
+    expect(ensContentLabel("my-project.tinyuri.eth")).toBe("my-project.tinyuri");
+    expect(contentOrigin({ ensName: "my-project.tinyuri.eth" }, BASE)).toBe("https://my-project.tinyuri.abxfs.app");
+  });
+});
+
+describe("labels from titles", () => {
+  it("slugify a title", () => {
+    expect(ensLabelFromTitle("My awesome project!")).toBe("my-awesome-project");
+    expect(ensLabelFromTitle("  Café  Crème — v2 ")).toBe("cafe-creme-v2");
+    expect(ensLabelFromTitle("a__b..c")).toBe("a-b-c");
+    expect(ensLabelFromTitle("Ab--Cd")).toBe("ab-cd");
+  });
+
+  it("is null when nothing is left", () => {
+    for (const title of ["", "!!!", "🎨🖼️", "日本語"]) expect(ensLabelFromTitle(title), title).toBeNull();
+  });
+
+  it("cut to the limit without a trailing hyphen", () => {
+    expect(ensLabelFromTitle("x".repeat(100))).toBe("x".repeat(63));
+    expect(ensLabelFromTitle("abcd efgh", 5)).toBe("abcd");
+  });
+
+  it("always give a label a gateway serves and ENSIP-15 leaves unchanged", () => {
+    for (const title of ["My awesome project!", "Ünïcödé Tïtlé", "x".repeat(80), "a b", "1 2 3", "--a--b--"]) {
+      const label = ensLabelFromTitle(title)!;
+      expect(isEnsHostLabel(label), title).toBe(true);
+      expect(normalize(`${label}.tinyuri.eth`)).toBe(`${label}.tinyuri.eth`);
+    }
+  });
+
+  it("number candidates, cutting the stem to fit", () => {
+    expect(ensLabelCandidate("my-project", 1)).toBe("my-project");
+    expect(ensLabelCandidate("my-project", 2)).toBe("my-project-2");
+    expect(ensLabelCandidate("x".repeat(63), 12)).toBe(`${"x".repeat(60)}-12`);
+    expect(ensLabelCandidate(`${"x".repeat(60)}-yz`, 2)).toBe(`${"x".repeat(60)}-2`);
+    expect(() => ensLabelCandidate("-a", 2)).toThrow();
+    expect(() => ensLabelCandidate("a", 0)).toThrow();
   });
 });

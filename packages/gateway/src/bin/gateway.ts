@@ -14,7 +14,7 @@
  */
 import { parseArgs } from "node:util";
 
-import { validateTagName } from "@artblocks/abxfs-sdk";
+import { assertEnsOffchainPin, isEnsHostLabel, validateTagName, type EnsOffchainPin } from "@artblocks/abxfs-sdk";
 
 import {
   CHAIN_NAMES,
@@ -61,6 +61,8 @@ const ENV = {
   "allow-orgs": "ABXFS_ALLOW_ORGS",
   "content-domain": "ABXFS_CONTENT_DOMAIN",
   ens: "ABXFS_ENS_CHAIN",
+  "ens-parents": "ABXFS_ENS_PARENTS",
+  "ens-offchain": "ABXFS_ENS_OFFCHAIN",
   project: "ABXFS_PROJECT",
   "max-file-bytes": "ABXFS_MAX_FILE_BYTES",
   "root-max-age": "ABXFS_ROOT_MAX_AGE",
@@ -78,6 +80,8 @@ const { values, tokens } = atStartup(() => parseArgs({
     "allow-orgs": { type: "string", default: process.env[ENV["allow-orgs"]] },
     "content-domain": { type: "string", default: process.env[ENV["content-domain"]] },
     ens: { type: "string", default: process.env[ENV.ens] },
+    "ens-parents": { type: "string", default: process.env[ENV["ens-parents"]] },
+    "ens-offchain": { type: "string", default: process.env[ENV["ens-offchain"]] },
     "path-mode": { type: "boolean", default: false },
     project: { type: "string", default: process.env[ENV.project] },
     tag: { type: "string" },
@@ -135,6 +139,13 @@ if (values.help) {
                 the project whose io.abx.fs text record <name>.eth holds on this ENS network (ethereum,
                 or sepolia), at its latest version. The network must be among --chains. Off by default:
                 every unknown label then costs an ENS read.
+  --ens-parents <name>,…
+                with --ens: also answer subnames of these names. --ens-parents tinyuri redirects
+                https://<label>.tinyuri.<host>/ through <label>.tinyuri.eth's record. Each parent needs its
+                own wildcard DNS and TLS (*.tinyuri.<host>).
+  --ens-offchain <parent>=<resolver>@<host>,…
+                with --ens-parents: follow CCIP-Read for that parent's subnames (records kept on an L2), only for
+                lookups its <resolver> raises and only over https to <host>. Every other read keeps CCIP-Read off.
 
   --chains <network>,…
                 the networks to serve (names, or chain ids). Default: every network with a deployment.
@@ -154,7 +165,8 @@ if (values.help) {
                 Raw /g/cid/<chain>/<root> URLs are refused (a root names content, not an org).
   --deny   one subject per line; refuse any request that names one. # comments ok.
   --allow  one subject per line; serve ONLY requests that name one.
-  subjects: project:<chain>:<org>:<id>  org:<chain>:<org>  root:<0x…cid>  ens:<chain>:<name>.eth`);
+  subjects: project:<chain>:<org>:<id>  org:<chain>:<org>  root:<0x…cid>  ens:<chain>:<name>.eth
+            ens:<chain>:<name>.<parent>.eth`);
   process.exit(0);
 }
 
@@ -222,6 +234,31 @@ function projectOption() {
 const project = atStartup(projectOption);
 const ensChainId = values.ens?.trim() ? flagAtStartup("ens", () => parseOneChain(values.ens, "--ens")) : undefined;
 if (ensChainId !== undefined && !contentDomain) notStarted(`${named("ens")} serves short links under --content-domain, and no content domain is given`);
+const ensParents = values["ens-parents"]?.trim()
+  ? flagAtStartup("ens-parents", () => {
+      const parents = values["ens-parents"]!.split(",").map((p) => p.trim());
+      for (const p of parents) {
+        if (!isEnsHostLabel(p)) throw new Error(`--ens-parents expects single labels, comma separated, such as tinyuri for tinyuri.eth (got "${p}")`);
+      }
+      return parents;
+    })
+  : undefined;
+if (ensParents && ensChainId === undefined) notStarted(`${named("ens-parents")} answers subnames of ENS names, and --ens is not given`);
+const ensOffchain = values["ens-offchain"]?.trim()
+  ? flagAtStartup("ens-offchain", () => {
+      const pins: Record<string, EnsOffchainPin> = {};
+      for (const entry of values["ens-offchain"]!.split(",").map((e) => e.trim())) {
+        const m = /^([^=]+)=(0x[0-9a-fA-F]{40})@(.+)$/.exec(entry);
+        if (!m) throw new Error(`--ens-offchain expects <parent>=<resolver>@<host>, comma separated (got "${entry}")`);
+        const [, parent, resolver, gatewayHost] = m;
+        if (!ensParents?.includes(parent!)) throw new Error(`--ens-offchain names ${parent}, which is not in --ens-parents`);
+        const pin = { resolver: resolver as `0x${string}`, gatewayHost: gatewayHost! };
+        assertEnsOffchainPin(pin);
+        pins[parent!] = pin;
+      }
+      return pins;
+    })
+  : undefined;
 
 const chosen = [Boolean(contentDomain), values["path-mode"], Boolean(project)].filter(Boolean).length;
 if (chosen !== 1) {
@@ -251,7 +288,12 @@ if (ensChainId !== undefined) {
   if (!ensChain) notStarted(`${named("ens")}: chain ${ensChainId} is not among the chains served (add it to --chains)`);
   if (!ensChain.client.chain?.contracts?.ensUniversalResolver) notStarted(`${named("ens")}: chain ${ensChainId} has no ENS deployment`);
 }
-const hostMode = contentDomain ? { baseHost: contentDomain, ...(ensChainId !== undefined ? { ens: { chainId: ensChainId } } : {}) } : undefined;
+const hostMode = contentDomain
+  ? {
+      baseHost: contentDomain,
+      ...(ensChainId !== undefined ? { ens: { chainId: ensChainId, ...(ensParents ? { parents: ensParents } : {}), ...(ensOffchain ? { offchain: ensOffchain } : {}) } } : {}),
+    }
+  : undefined;
 
 // br and zstd from node:zlib (gzip and deflate come from the platform's streams), each capped at the file limit.
 await registerNodeCodecs({ maxOutputBytes: maxFileBytes });
@@ -289,6 +331,10 @@ server.listen(port, host, () => {
   );
   log(`chains: ${chains.map((c) => `${c.name ?? c.id} (${c.id})`).join(", ")}`);
   if (ensChainId !== undefined) log(`ENS short links: https://<name>.${contentDomain}/ for <name>.eth on chain ${ensChainId}`);
+  for (const p of ensParents ?? []) {
+    const pin = ensOffchain?.[p];
+    log(`ENS short links: https://<name>.${p}.${contentDomain}/ for <name>.${p}.eth${pin ? ` (offchain through https://${pin.gatewayHost}, resolver ${pin.resolver})` : ""}`);
+  }
   log(filters.length ? `filtering: ${[values.deny && `deny ${values.deny}`, values.allow && `allow ${values.allow}`, values["allow-orgs"] && `orgs only (${values["allow-orgs"]})`].filter(Boolean).join(", ")}` : "filtering: none");
 });
 
