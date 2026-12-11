@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, http, parseAbi } from "viem";
+import { createPublicClient, createWalletClient, decodeFunctionData, defineChain, encodeFunctionData, http, parseAbi, type Hex } from "viem";
 import { arbitrum, arbitrumSepolia, base, baseSepolia, mainnet } from "viem/chains";
 import {
   CreatorOperationRecoveryError,
@@ -8,8 +8,9 @@ import {
   sponsoredWalletAddress,
   type SponsoredSession,
 } from "@artblocks/abx-creator-wallet";
-import { AbxfsClient } from "@artblocks/abxfs-sdk";
+import { AbxfsClient, BundleGasLimitError, sendBundles } from "@artblocks/abxfs-sdk";
 import { ANVIL_POLLING_MS, startAnvilWithAbxfs } from "../../sdk/test/helpers/anvil.js";
+import { resolveCliBundleGas } from "../src/bundle-gas.js";
 import { createClient } from "../src/client.js";
 import { creatorWriteWallet } from "../src/creator-wallet.js";
 
@@ -27,7 +28,7 @@ const txHash = `0x${"33".repeat(32)}` as const;
 const chain = { chainId: baseSepolia.id, rpcUrl: "https://rpc.example.test" };
 const abi = parseAbi(["function multicall(bytes[] data)"]);
 const request = { address: target, functionName: "multicall", args: [["0x1234"]], abi } as const;
-const read = { chain: baseSepolia, getChainId: async () => baseSepolia.id };
+const read = { chain: baseSepolia, getChainId: async () => baseSepolia.id, estimateGas: async () => 80_000n };
 
 beforeEach(() => {
   vi.mocked(createClient).mockReturnValue({ publicClient: read, addresses: {} } as never);
@@ -41,7 +42,7 @@ test.each([
   ["arbitrum", arbitrum],
   ["arbitrum-sepolia", arbitrumSepolia],
 ] as const)("uses the approved wallet and opens one session for multiple upload stages on %s", async (key, network) => {
-  const publicClient = { chain: network, getChainId: async () => network.id };
+  const publicClient = { ...read, chain: network, getChainId: async () => network.id };
   vi.mocked(createClient).mockReturnValue({ publicClient, addresses: {} } as never);
   const send = vi.fn().mockResolvedValue({ txHash });
   const close = vi.fn();
@@ -119,6 +120,56 @@ test("passes the operation ID through the FS wallet adapter without initiating a
   await expect(signer.writeContract({ ...request, account: signer.account!, chain: baseSepolia })).rejects.toBe(pending);
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.anything(), { recover: true });
   await wallet.close();
+});
+
+test("only lowers the Base Sepolia creator-wallet planning cap", () => {
+  expect(resolveCliBundleGas(baseSepolia.id, undefined, true)).toBe(10_000_000);
+  expect(resolveCliBundleGas(baseSepolia.id, 14_000_000, true)).toBe(10_000_000);
+  expect(resolveCliBundleGas(baseSepolia.id, 6_000_000, true)).toBe(6_000_000);
+  expect(resolveCliBundleGas(baseSepolia.id, 12_000_000, false)).toBe(12_000_000);
+  expect(resolveCliBundleGas(base.id, undefined, true)).toBeUndefined();
+});
+
+test("splits an underestimated content bundle before opening the signer, then sends both halves in order", async () => {
+  const calls = ["0x1111", "0x2222"] as const;
+  const estimateGas = vi.fn(async ({ data }: { data: Hex }) => {
+    const { args } = decodeFunctionData({ abi, data });
+    if (args[0].length === 2) {
+      expect(openSponsoredSession).not.toHaveBeenCalled();
+      return 12_400_000n; // The shared signer's 25% buffer would turn this into 15.5M.
+    }
+    return 6_200_000n;
+  });
+  const publicClient = {
+    ...read,
+    estimateGas,
+    simulateContract: async (request: object) => ({ request }),
+    waitForTransactionReceipt: async () => ({ status: "success" }),
+  };
+  vi.mocked(createClient).mockReturnValue({ publicClient, addresses: {} } as never);
+  const send = vi.fn().mockResolvedValue({ txHash });
+  vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close: vi.fn() });
+  await using wallet = await creatorWriteWallet(chain);
+  const walletClient = wallet.client.walletClient!;
+  await sendBundles({ publicClient: wallet.client.publicClient, walletClient }, [
+    { target, estimatedGas: 9_900_000, calls: calls.map(data => ({ target, data, estimatedGas: 4_900_000 })) },
+  ], abi);
+
+  expect(estimateGas).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const [index, data] of calls.entries()) {
+    expect(send).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({
+      data: encodeFunctionData({ ...request, args: [[data]] }),
+    }), { recover: true });
+  }
+});
+
+test("refuses a single oversized content call without opening a session", async () => {
+  await using wallet = await creatorWriteWallet(chain);
+  await expect(wallet.client.walletClient!.writeContract({
+    ...request, account: address, chain: baseSepolia, gas: 12_160_000n,
+  })).rejects.toBeInstanceOf(BundleGasLimitError);
+  expect(openSponsoredSession).not.toHaveBeenCalled();
 });
 
 test("resumes an on-chain upload after the creator-wallet sponsorship budget denies a stage", async () => {

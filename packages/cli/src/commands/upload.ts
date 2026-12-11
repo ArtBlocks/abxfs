@@ -29,6 +29,7 @@ import {
 
 import { parsePresentationMethod } from "./presentation.js";
 import { parsePositiveInt, parseTokenId } from "../args.js";
+import { resolveCliBundleGas } from "../bundle-gas.js";
 import { createClient } from "../client.js";
 import { creatorWriteWallet, showCreatorSponsorshipPreview } from "../creator-wallet.js";
 import { FASTLZ_HELP, resolveContentOptions } from "../codec.js";
@@ -112,7 +113,8 @@ export function uploadCommand(): Command {
     .option(
       "--max-bundle-gas <gas>",
       "max estimated gas per multicall bundle, a positive whole number, counted as the chain's per-transaction cap counts it " +
-        "(all gas, or only execution gas under EIP-8037); defaults to the chain's defaultBundleGasBudget, else 12000000",
+        "(all gas, or only execution gas under EIP-8037); defaults to the chain's defaultBundleGasBudget, else 12000000. " +
+        "Base Sepolia --embedded plans cap this at 10000000",
     )
     .option("--embedded", "use your ABX creator wallet with eligible sponsored gas on Base, Arbitrum, or their Sepolia testnets")
     .option("--yes", "send without asking (the plan is still printed). Required when there is no terminal to confirm on")
@@ -139,7 +141,7 @@ export function uploadCommand(): Command {
       const client = creator?.client ?? createClient(chain, { write: !opts.dryRun });
 
       const { codec, fastLz } = resolveContentOptions(chain, opts);
-      const maxBundleGas = maxBundleGasFlag ?? chain.defaultBundleGasBudget;
+      const maxBundleGas = resolveCliBundleGas(chain.chainId, maxBundleGasFlag ?? chain.defaultBundleGasBudget, opts.embedded === true);
       const kind = resolveKind(path, requestedKind, opts.kind);
 
       // The content, read and checked (symlinks, hidden files, secrets) before anything else happens.

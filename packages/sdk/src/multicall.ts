@@ -42,6 +42,14 @@ export const MAX_BUNDLE_SPLIT_DEPTH = 3;
  */
 export const DEPLOYMENT_FAILED_SELECTOR = "0x30116425";
 
+/** A local preflight refused a bundle before any provider submission was attempted. */
+export class BundleGasLimitError extends Error {
+  constructor(estimate: bigint, limit: bigint) {
+    super(`Content bundle needs ${estimate} gas before signer overhead, above the ${limit} gas planning limit. This bundle was not sent.`);
+    this.name = "BundleGasLimitError";
+  }
+}
+
 /**
  * Whether a bundle's failure, before any transaction was sent for it, may be the node refusing its GAS rather than a
  * contract refusing its calls, so that splitting it can succeed. Two shapes, both only for the content stages
@@ -55,6 +63,7 @@ export const DEPLOYMENT_FAILED_SELECTOR = "0x30116425";
  * contract refusing the calls, and splitting cannot help.
  */
 export function isGasRefusal(err: unknown): boolean {
+  if (err instanceof BundleGasLimitError) return true;
   if (!(err instanceof BaseError)) return false;
   if (isUserRejection(err) || isTransportFailure(err)) return false;
   const withData = err.walk((e) => typeof (e as { data?: unknown }).data === "string" && (e as { data: string }).data.length > 2) as

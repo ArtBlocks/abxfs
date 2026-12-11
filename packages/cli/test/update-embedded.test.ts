@@ -69,16 +69,23 @@ describe("update --embedded", () => {
     expect(h.assertCanPublish).toHaveBeenCalledWith(3n, { expectedHead: previous });
     expect(h.assertCanPublish.mock.invocationCallOrder[0]).toBeLessThan(h.update.mock.invocationCallOrder[0]!);
     expect(h.showCreatorSponsorshipPreview.mock.invocationCallOrder[0]).toBeLessThan(h.update.mock.invocationCallOrder[0]!);
-    expect(h.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tokenId: 3n, tag: "release", existingRootCid: previous }));
+    expect(h.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      tokenId: 3n, tag: "release", existingRootCid: previous,
+      opts: expect.objectContaining({ maxBundleGas: 10_000_000 }),
+    }));
     expect(output()).toMatchObject({ ok: true, published: true, contentMode: "snapshot", root, versionNumber: "2" });
     expect(h.close).toHaveBeenCalledTimes(1);
   });
 
   it("publishes the reviewed overlay, retaining the existing file and forwarding the tag", async () => {
-    await run("--embedded", "--overlay", "--tag", "release");
+    await run("--embedded", "--overlay", "--tag", "release", "--max-bundle-gas", "12000000");
+    expect(h.planUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      opts: expect.objectContaining({ maxBundleGas: 10_000_000 }),
+    }));
     expect(h.publishUpdate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       baseRootCid: previous, tokenId: 3n, tag: "release", applied: expect.objectContaining({ newRootCid: root, files }),
       ops: [expect.objectContaining({ kind: "add", path: "index.html" })],
+      opts: expect.objectContaining({ maxBundleGas: 10_000_000 }),
     }));
     expect(output()).toMatchObject({ ok: true, published: true, contentMode: "overlay", files, root, versionNumber: "2" });
     expect(h.close).toHaveBeenCalledTimes(1);
