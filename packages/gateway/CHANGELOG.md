@@ -1,5 +1,13 @@
 # @artblocks/abxfs-gateway
 
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [f9d4412]
+  - @artblocks/abxfs-sdk@0.9.2
+  - @artblocks/abxfs-pinning@0.1.12
+
 ## 0.3.1
 
 ### Patch Changes
