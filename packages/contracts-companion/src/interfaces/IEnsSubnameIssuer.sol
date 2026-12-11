@@ -3,6 +3,8 @@
 // @dev fixed to a specific solidity version for clarity and for more clear source code verification purposes.
 pragma solidity 0.8.24;
 
+import {IEnsTextResolver} from "./IEnsTextResolver.sol";
+
 /**
  * @title IEnsSubnameIssuer
  * @notice Write-once ENS short links: `<label>.<parent>.eth` gets an `io.abx.fs` text record naming a project, and
@@ -83,7 +85,7 @@ interface IEnsSubnameIssuer {
     function isReserved(bytes32 labelHash) external view returns (bool);
 
     /// @notice The resolver records are written to (the parent's).
-    function resolver() external view returns (address);
+    function resolver() external view returns (IEnsTextResolver);
 
     /// @notice The parent's namehash, `namehash("<parent>.eth")`.
     function parentNode() external view returns (bytes32);

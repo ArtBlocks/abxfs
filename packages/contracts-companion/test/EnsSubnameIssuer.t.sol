@@ -40,7 +40,7 @@ contract EnsSubnameIssuerTest is Test {
     function test_constructor() public view {
         assertEq(issuer.owner(), OWNER);
         assertEq(issuer.pendingOwner(), address(0));
-        assertEq(issuer.resolver(), address(resolver));
+        assertEq(address(issuer.resolver()), address(resolver));
         assertEq(issuer.parentNode(), TINYURI_NODE);
         assertEq(issuer.parentLabel(), "tinyuri");
         assertEq(issuer.RECORD_KEY(), "io.abx.fs");

@@ -6,18 +6,8 @@ pragma solidity 0.8.24;
 import {LibString} from "solady/utils/LibString.sol";
 
 import {IEnsSubnameIssuer} from "./interfaces/IEnsSubnameIssuer.sol";
-
-/// @dev The two calls this contract makes on an ENSv2 Permissioned Resolver. It reads records only through ENSIP-10
-///      `resolve(name, data)`, as the Universal Resolver does: it has no `text(node, key)` of its own.
-interface IEnsTextResolver {
-    function setText(bytes calldata name, string calldata key, string calldata value) external;
-    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
-}
-
-/// @dev The ENSIP-5 read `resolve` is asked to answer.
-interface ITextResolver {
-    function text(bytes32 node, string calldata key) external view returns (string memory);
-}
+import {IEnsTextResolver} from "./interfaces/IEnsTextResolver.sol";
+import {ITextResolver} from "./interfaces/ITextResolver.sol";
 
 /**
  * @title EnsSubnameIssuer
@@ -45,7 +35,7 @@ contract EnsSubnameIssuer is IEnsSubnameIssuer {
     uint64 internal constant MAX_CHAIN_ID = 9_999_999_999;
 
     /// @inheritdoc IEnsSubnameIssuer
-    address public immutable resolver;
+    IEnsTextResolver public immutable resolver;
     /// @inheritdoc IEnsSubnameIssuer
     bytes32 public immutable parentNode;
 
@@ -75,7 +65,7 @@ contract EnsSubnameIssuer is IEnsSubnameIssuer {
         if (resolver_.code.length == 0) revert InvalidResolver({resolver: resolver_});
         if (!_isLabel(bytes(parentLabel_))) revert InvalidLabel({label: parentLabel_});
 
-        resolver = resolver_;
+        resolver = IEnsTextResolver(resolver_);
         parentNode = keccak256(abi.encodePacked(ETH_NODE, keccak256(bytes(parentLabel_))));
         parentLabel = parentLabel_;
         _parentDnsName = abi.encodePacked(uint8(bytes(parentLabel_).length), parentLabel_, uint8(3), "eth", uint8(0));
@@ -129,7 +119,7 @@ contract EnsSubnameIssuer is IEnsSubnameIssuer {
         bytes32 node = keccak256(abi.encodePacked(parentNode, labelHash));
         if (_hasRecord({name: name, node: node})) revert LabelTaken({label: label});
 
-        IEnsTextResolver(resolver).setText({name: name, key: RECORD_KEY, value: value});
+        resolver.setText({name: name, key: RECORD_KEY, value: value});
         emit SubnameIssued({node: node, label: label, chainId: chainId, org: org, tokenId: tokenId, issuer: msg.sender});
     }
 
@@ -166,8 +156,8 @@ contract EnsSubnameIssuer is IEnsSubnameIssuer {
     ///      that reverts or answers something other than an ABI-encoded string makes the caller revert: issuing fails
     ///      closed rather than writing over a record it could not read.
     function _hasRecord(bytes memory name, bytes32 node) internal view returns (bool hasRecord) {
-        bytes memory answer = IEnsTextResolver(resolver)
-            .resolve({name: name, data: abi.encodeCall(ITextResolver.text, (node, RECORD_KEY))});
+        bytes memory answer =
+            resolver.resolve({name: name, data: abi.encodeCall(ITextResolver.text, (node, RECORD_KEY))});
         return bytes(abi.decode(answer, (string))).length != 0;
     }
 

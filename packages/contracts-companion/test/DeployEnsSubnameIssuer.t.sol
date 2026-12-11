@@ -26,7 +26,7 @@ contract DeployEnsSubnameIssuerTest is Test {
         address at = script.runWith(OWNER, resolver, "tinyuri");
         assertEq(at, script.predict(OWNER, resolver, "tinyuri"));
         assertEq(EnsSubnameIssuer(at).owner(), OWNER);
-        assertEq(EnsSubnameIssuer(at).resolver(), resolver);
+        assertEq(address(EnsSubnameIssuer(at).resolver()), resolver);
         assertEq(EnsSubnameIssuer(at).parentLabel(), "tinyuri");
         assertEq(script.runWith(OWNER, resolver, "tinyuri"), at);
     }

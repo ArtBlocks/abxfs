@@ -50,7 +50,7 @@ contract DeployEnsSubnameIssuer is LocalChain {
     /// @notice The reviewed build. `test/DeployEnsSubnameIssuer.t.sol` fails when the creation code drifts from it, and
     ///         `runWith` refuses to broadcast anything else off a local chain. Re-pin deliberately, before a deployment.
     function pinnedCreationCodeHash() public pure returns (bytes32) {
-        return 0xb5c8449ef1513848536e3451010af87e5d71ed480123ad8103b3e2e04605dd66;
+        return 0x3caa96cad4bbd668d31ba45b67c9c305184fd028bb120e300138cd83196200ca;
     }
 
     /// @notice Reverts `UnexpectedCreationCode` unless `h` is `pinnedCreationCodeHash()`.
