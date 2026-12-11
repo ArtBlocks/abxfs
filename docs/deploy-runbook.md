@@ -154,6 +154,30 @@ The EIP-8037 note above applies here too: on a Glamsterdam chain, send the CREAT
 estimate (`forge inspect ContentReaderV2 bytecode`, the same three constructor arguments, salt
 `cast keccak "abx-fs/content-reader-v2"`), then run the script once more to check it.
 
+## Optional: EnsSubnameIssuer (write-once ENS short links)
+
+`EnsSubnameIssuer` (`packages/contracts-companion`) writes `<label>.<parent>.eth`'s `io.abx.fs` record only when the
+name has none, so the key a service issues links with can claim unused labels but never change one. It is a companion
+for whoever owns a parent name (Art Blocks for `tinyuri.eth`); nothing in ABX FS calls it, and no generation depends on
+it. It is deployed on the ENS chain (Ethereum), once per parent, and needs the maintainers' explicit go-ahead.
+
+1. In `packages/contracts-companion`, run the suite, including `test/EnsSubnameIssuerFork.t.sol` with
+   `ABXFS_RPC_URL_1` set (the whole flow against `tinyuri.eth`'s resolver on a fork). Dry-run
+   `script/DeployEnsSubnameIssuer.s.sol` (no `--broadcast`) with `ENS_ISSUER_OWNER` (the parent's admin),
+   `ENS_ISSUER_RESOLVER` (the parent's resolver, an ENSv2 Permissioned Resolver) and `ENS_ISSUER_PARENT` (`tinyuri`).
+   Off a local chain it refuses any build but `pinnedCreationCodeHash()`.
+2. Broadcast that same script, then verify the source with its three constructor arguments.
+3. From the parent's admin, grant the issuer the `io.abx.fs` setter role on the resolver, and nothing else:
+   `grantSetterRoles(<setText(0x, "io.abx.fs", "") calldata>, <issuer>)`. Check it with
+   `hasRoles(keccak256("io.abx.fs"), 16, <issuer>)`.
+4. From the issuer's owner, reserve labels (`setReserved`) and add the service's key (`setIssuer`). The key holds no
+   role on the resolver.
+5. Issue one test label and check it resolves (`abxfs ens show <label>.<parent>.eth --ens-chain ethereum`) and redirects
+   on a gateway that lists the parent.
+
+To stop a leaked service key, the owner calls `setIssuer(<key>, false)`. To change or clear a link, the parent's admin
+writes the record on the resolver directly; nothing the issuer's roles allow can.
+
 ## Legacy deployment procedure
 
 The remaining build tag, pins and deployment inventory describe the legacy generation. For a presentation
