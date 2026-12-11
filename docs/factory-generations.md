@@ -42,6 +42,9 @@ Merged changes that ship without a new factory, because nothing an org froze dep
   current generation's presentation stays on `ContentReader`, which keeps working; a presentation over
   `ContentReaderV2` needs the next generation (#61).
 - **The IPFS CID resolver**: a replaceable companion; no contract stores its address.
+- **`EnsSubnameIssuer`** (not deployed): write-once ENS short links under one parent name (`<label>.<parent>.eth`'s
+  `io.abx.fs` record, written only when the name has none), deployed on Ethereum by the parent's owner. Nothing an org
+  froze calls it.
 
 ## Keeping this current
 
