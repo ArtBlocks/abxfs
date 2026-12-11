@@ -5,6 +5,7 @@ import {
   CreatorOperationRecoveryError,
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
+  pendingCreatorOperationId,
   readCreatorAccountToken,
   sponsoredPreviewAccount,
   sponsoredWalletAddress,
@@ -114,10 +115,28 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       functionName: request.functionName as string,
       args: request.args as readonly unknown[] | undefined,
     });
+    const tx = {
+      op: `abxfs-${operation}`,
+      to: request.address,
+      data,
+      value: "0x0" as const,
+      chainId: chain.chainId,
+      summary: "Store ABX FS content or publish the reviewed project",
+      fields: {},
+    };
     if (bundleGasLimit !== undefined && request.functionName === "multicall") {
       // Use the estimate pinned by the content executor if it has a confirmed dependency block.
       const estimate = request.gas ?? await read.publicClient.estimateGas({ account: address, to: request.address, data });
-      if (estimate > bundleGasLimit) throw new BundleGasLimitError(estimate, BigInt(bundleGasLimit));
+      if (estimate > bundleGasLimit) {
+        const operationId = pendingCreatorOperationId(address, tx);
+        if (operationId) {
+          throw new CreatorOperationRecoveryError(
+            `Check creator-wallet operation ${operationId} with \`abxfs auth operation ${operationId}\` before splitting this bundle.`,
+            { operationId, recoveryCommand: "abxfs auth operation" },
+          );
+        }
+        throw new BundleGasLimitError(estimate, BigInt(bundleGasLimit));
+      }
     }
     session ??= openSponsoredSession(chainKey, {
       env,
@@ -129,15 +148,7 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       if (signer.address.toLowerCase() !== address.toLowerCase()) {
         throw new CliRefusal("The creator wallet changed after review. Review the project write again.");
       }
-      const sent = await signer.send({
-        op: `abxfs-${operation}`,
-        to: request.address,
-        data,
-        value: "0x0",
-        chainId: chain.chainId,
-        summary: "Store ABX FS content or publish the reviewed project",
-        fields: {},
-      }, { recover: true });
+      const sent = await signer.send(tx, { recover: true });
       return sent.txHash;
     } catch (error) {
       if (error instanceof CreatorSponsorshipBudgetError || error instanceof CreatorOperationRecoveryError) throw error;

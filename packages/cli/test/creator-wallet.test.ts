@@ -5,6 +5,7 @@ import {
   CreatorOperationRecoveryError,
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
+  pendingCreatorOperationId,
   sponsoredWalletAddress,
   type SponsoredSession,
 } from "@artblocks/abx-creator-wallet";
@@ -25,6 +26,7 @@ vi.mock("@artblocks/abx-creator-wallet", async (load) => ({
   ...await load<typeof import("@artblocks/abx-creator-wallet")>(),
   CreatorSponsorshipGasLimitError: SignerGasLimitError,
   openSponsoredSession: vi.fn(),
+  pendingCreatorOperationId: vi.fn(),
   sponsoredWalletAddress: vi.fn(),
   readCreatorAccountToken: () => "mock-account-token",
 }));
@@ -190,6 +192,19 @@ test("splits when the shared signer obtains a higher estimate before submission"
     { target, estimatedGas: 9_900_000, calls: calls.map(data => ({ target, data, estimatedGas: 4_900_000 })) },
   ], abi);
   expect(send.mock.calls.map(([tx]) => decodeFunctionData({ abi, data: tx.data }).args[0])).toEqual([calls, [calls[0]], [calls[1]]]);
+});
+
+test("preserves recovery when an oversized bundle has a saved operation", async () => {
+  const operationId = "op_" + "a".repeat(32);
+  vi.mocked(pendingCreatorOperationId).mockReturnValueOnce(operationId);
+  await using wallet = await creatorWriteWallet(chain);
+  await expect(wallet.client.walletClient!.writeContract({
+    ...request, account: address, chain: baseSepolia, gas: 12_400_000n,
+  })).rejects.toMatchObject({
+    name: "CreatorOperationRecoveryError",
+    recovery: { operationId, recoveryCommand: "abxfs auth operation" },
+  });
+  expect(openSponsoredSession).not.toHaveBeenCalled();
 });
 
 test("refuses a single oversized content call without opening a session", async () => {
