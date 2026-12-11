@@ -5,6 +5,7 @@ import {
   CreatorOperationRecoveryError,
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
+  pendingCreatorOperationId,
   sponsoredWalletAddress,
   type SponsoredSession,
 } from "@artblocks/abx-creator-wallet";
@@ -14,9 +15,18 @@ import { resolveCliBundleGas } from "../src/bundle-gas.js";
 import { createClient } from "../src/client.js";
 import { creatorWriteWallet } from "../src/creator-wallet.js";
 
+const { SignerGasLimitError } = vi.hoisted(() => ({
+  SignerGasLimitError: class extends Error {
+    readonly limit = 12_500_000n;
+    constructor(readonly gas: bigint) { super("fresh estimate exceeded sponsorship limit"); }
+  },
+}));
+
 vi.mock("@artblocks/abx-creator-wallet", async (load) => ({
   ...await load<typeof import("@artblocks/abx-creator-wallet")>(),
+  CreatorSponsorshipGasLimitError: SignerGasLimitError,
   openSponsoredSession: vi.fn(),
+  pendingCreatorOperationId: vi.fn(),
   sponsoredWalletAddress: vi.fn(),
   readCreatorAccountToken: () => "mock-account-token",
 }));
@@ -122,15 +132,17 @@ test("passes the operation ID through the FS wallet adapter without initiating a
   await wallet.close();
 });
 
-test("only lowers the Base Sepolia creator-wallet planning cap", () => {
-  expect(resolveCliBundleGas(baseSepolia.id, undefined, true)).toBe(10_000_000);
-  expect(resolveCliBundleGas(baseSepolia.id, 14_000_000, true)).toBe(10_000_000);
-  expect(resolveCliBundleGas(baseSepolia.id, 6_000_000, true)).toBe(6_000_000);
-  expect(resolveCliBundleGas(baseSepolia.id, 12_000_000, false)).toBe(12_000_000);
-  expect(resolveCliBundleGas(base.id, undefined, true)).toBeUndefined();
+const sponsoredNetworks = [base, baseSepolia, arbitrum, arbitrumSepolia] as const;
+
+test.each(sponsoredNetworks)("keeps the same creator-wallet planning budget on $name", (network) => {
+  expect(resolveCliBundleGas(network.id, undefined, true)).toBe(10_000_000);
+  expect(resolveCliBundleGas(network.id, 14_000_000, true)).toBe(10_000_000);
+  expect(resolveCliBundleGas(network.id, 6_000_000, true)).toBe(6_000_000);
+  expect(resolveCliBundleGas(network.id, 12_000_000, false)).toBe(12_000_000);
+  expect(resolveCliBundleGas(mainnet.id, undefined, true)).toBeUndefined();
 });
 
-test("splits an underestimated content bundle before opening the signer, then sends both halves in order", async () => {
+test.each(sponsoredNetworks)("splits an underestimated bundle before opening the signer on $name", async (network) => {
   const calls = ["0x1111", "0x2222"] as const;
   const estimateGas = vi.fn(async ({ data }: { data: Hex }) => {
     const { args } = decodeFunctionData({ abi, data });
@@ -141,7 +153,8 @@ test("splits an underestimated content bundle before opening the signer, then se
     return 6_200_000n;
   });
   const publicClient = {
-    ...read,
+    chain: network,
+    getChainId: async () => network.id,
     estimateGas,
     simulateContract: async (request: object) => ({ request }),
     waitForTransactionReceipt: async () => ({ status: "success" }),
@@ -149,7 +162,7 @@ test("splits an underestimated content bundle before opening the signer, then se
   vi.mocked(createClient).mockReturnValue({ publicClient, addresses: {} } as never);
   const send = vi.fn().mockResolvedValue({ txHash });
   vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close: vi.fn() });
-  await using wallet = await creatorWriteWallet(chain);
+  await using wallet = await creatorWriteWallet({ ...chain, chainId: network.id });
   const walletClient = wallet.client.walletClient!;
   await sendBundles({ publicClient: wallet.client.publicClient, walletClient }, [
     { target, estimatedGas: 9_900_000, calls: calls.map(data => ({ target, data, estimatedGas: 4_900_000 })) },
@@ -162,6 +175,36 @@ test("splits an underestimated content bundle before opening the signer, then se
       data: encodeFunctionData({ ...request, args: [[data]] }),
     }), { recover: true });
   }
+});
+
+test("splits when the shared signer obtains a higher estimate before submission", async () => {
+  const calls = ["0x1111", "0x2222"] as const;
+  const publicClient = {
+    ...read,
+    simulateContract: async (request: object) => ({ request }),
+    waitForTransactionReceipt: async () => ({ status: "success" }),
+  };
+  vi.mocked(createClient).mockReturnValue({ publicClient, addresses: {} } as never);
+  const send = vi.fn().mockRejectedValueOnce(new SignerGasLimitError(15_500_000n)).mockResolvedValue({ txHash });
+  vi.mocked(openSponsoredSession).mockResolvedValue({ address, send, close: vi.fn() });
+  await using wallet = await creatorWriteWallet(chain);
+  await sendBundles({ publicClient: wallet.client.publicClient, walletClient: wallet.client.walletClient! }, [
+    { target, estimatedGas: 9_900_000, calls: calls.map(data => ({ target, data, estimatedGas: 4_900_000 })) },
+  ], abi);
+  expect(send.mock.calls.map(([tx]) => decodeFunctionData({ abi, data: tx.data }).args[0])).toEqual([calls, [calls[0]], [calls[1]]]);
+});
+
+test("preserves recovery when an oversized bundle has a saved operation", async () => {
+  const operationId = "op_" + "a".repeat(32);
+  vi.mocked(pendingCreatorOperationId).mockReturnValueOnce(operationId);
+  await using wallet = await creatorWriteWallet(chain);
+  await expect(wallet.client.walletClient!.writeContract({
+    ...request, account: address, chain: baseSepolia, gas: 12_400_000n,
+  })).rejects.toMatchObject({
+    name: "CreatorOperationRecoveryError",
+    recovery: { operationId, recoveryCommand: "abxfs auth operation" },
+  });
+  expect(openSponsoredSession).not.toHaveBeenCalled();
 });
 
 test("refuses a single oversized content call without opening a session", async () => {

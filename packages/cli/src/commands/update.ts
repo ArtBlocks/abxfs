@@ -51,7 +51,7 @@ export function updateCommand(): Command {
       "--max-bundle-gas <gas>",
       "max estimated gas per multicall bundle, a positive whole number, counted as the chain's per-transaction cap counts it " +
         "(all gas, or only execution gas under EIP-8037); defaults to the chain's defaultBundleGasBudget, else 12000000. " +
-        "Base Sepolia --embedded plans cap this at 10000000",
+        "Sponsored --embedded plans cap this at 10000000",
     )
     .option("--presentation <method>", "explicit presentation choice: auto|chain-gateway|embedded|ipfs (omitted preserves saved method)")
     .option("--presentation-path <path>", "explicit presentation entrypoint (omitted preserves saved source/path)")
