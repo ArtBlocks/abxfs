@@ -1,5 +1,11 @@
 # @artblocks/abxfs-sdk
 
+## 0.9.0
+
+### Minor Changes
+
+- 137888f: ENS short links for subnames, one level deep, under parents a gateway lists. SDK: `parseContentHost(host, base, { ens: true, ensParents: ["tinyuri"] })` parses `<label>.tinyuri.<content domain>` as the name `<label>.tinyuri.eth`; `ensContentLabel` accepts `<label>.<parent>.eth`; new `isEnsHostLabel`, `ensLabelFromTitle` (a title as a short-link label) and `ensLabelCandidate` (`-2`, `-3`, … suffixes for collisions). `readEnsProjectRecord(client, name, { offchain: { resolver, gatewayHost } })` follows CCIP-Read for that one read, only for lookups `resolver` raises and only over https to `gatewayHost` (redirects refused; a lowercase `host[:port]` as a URL spells it, so `:443` and IPv4 shorthand are refused); a failed fetch throws the new `EnsOffchainLookupError` instead of reading as no record. Without `offchain`, CCIP-Read stays off. Gateway: `--ens-parents <name>,…` (`ABXFS_ENS_PARENTS`, or `hostMode.ens.parents`) redirects those hosts through the subname's `io.abx.fs` record, with the filter subject `ens:<chain>:<label>.<parent>.eth`; without parents, a dotted label is a 404 as before. `--ens-offchain <parent>=<resolver>@<host>` (`ABXFS_ENS_OFFCHAIN`, or `hostMode.ens.offchain`) reads a parent whose subnames live on an L2 through that pin; a failed fetch there is an uncached 503. CLI: `abxfs ens show` takes `<label>.<parent>.eth`, and `--offchain <resolver>@<host>` for one kept on an L2.
+
 ## 0.8.0
 
 ### Minor Changes
