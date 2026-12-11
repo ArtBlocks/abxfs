@@ -1,5 +1,11 @@
 # @artblocks/abxfs-sdk
 
+## 0.9.1
+
+### Patch Changes
+
+- 5605f1d: Split large creator-wallet uploads and updates on Base Sepolia before submission. Previews and writes use smaller batches to leave room for bundler overhead, and the content writer can split a batch when the RPC estimate is higher than planned.
+
 ## 0.9.0
 
 ### Minor Changes
