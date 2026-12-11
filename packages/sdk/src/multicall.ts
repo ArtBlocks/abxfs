@@ -45,7 +45,7 @@ export const DEPLOYMENT_FAILED_SELECTOR = "0x30116425";
 /** A local preflight refused a bundle before any provider submission was attempted. */
 export class BundleGasLimitError extends Error {
   constructor(estimate: bigint, limit: bigint) {
-    super(`Content bundle needs ${estimate} gas before signer overhead, above the ${limit} gas planning limit. This bundle was not sent.`);
+    super(`Content bundle needs ${estimate} gas, above its ${limit} gas limit. This bundle was not sent.`);
     this.name = "BundleGasLimitError";
   }
 }

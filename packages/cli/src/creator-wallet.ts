@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
+import * as creatorWallet from "@artblocks/abx-creator-wallet";
 import {
   ABX_SERVICES_API_KEY_VAR,
   CreatorOperationRecoveryError,
   CreatorSponsorshipBudgetError,
   openSponsoredSession,
+  pendingCreatorOperationId,
   readCreatorAccountToken,
   sponsoredPreviewAccount,
   sponsoredWalletAddress,
@@ -12,18 +14,19 @@ import {
 import { AbxfsClient, BundleGasLimitError } from "@artblocks/abxfs-sdk";
 import { createWalletClient, custom, encodeFunctionData, type Abi, type WalletClient } from "viem";
 
-import { sponsoredBundleGasLimit } from "./bundle-gas.js";
+import { sponsoredBundleGasLimit, sponsoredChainKeys } from "./bundle-gas.js";
 import { createClient } from "./client.js";
 import type { ChainConfig } from "./config.js";
 import type { Report } from "./json-action.js";
 import { CliRefusal, registerSecret } from "./redact.js";
 
-const sponsoredChainKeys = new Map([
-  [8453, "base"],
-  [84532, "base-sepolia"],
-  [42161, "arbitrum"],
-  [421614, "arbitrum-sepolia"],
-]);
+// The current dependency also supports signer builds from before this typed refusal existed.
+const compatibleCreatorWallet = creatorWallet as typeof creatorWallet & {
+  CreatorSponsorshipGasLimitError?: new (gas: bigint) => Error & { gas: bigint; limit: bigint };
+};
+const SponsorshipGasLimitError = "CreatorSponsorshipGasLimitError" in compatibleCreatorWallet
+  ? compatibleCreatorWallet.CreatorSponsorshipGasLimitError
+  : undefined;
 
 export function accountEnvPath(): string {
   return resolve(".env");
@@ -112,10 +115,28 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       functionName: request.functionName as string,
       args: request.args as readonly unknown[] | undefined,
     });
+    const tx = {
+      op: `abxfs-${operation}`,
+      to: request.address,
+      data,
+      value: "0x0" as const,
+      chainId: chain.chainId,
+      summary: "Store ABX FS content or publish the reviewed project",
+      fields: {},
+    };
     if (bundleGasLimit !== undefined && request.functionName === "multicall") {
       // Use the estimate pinned by the content executor if it has a confirmed dependency block.
       const estimate = request.gas ?? await read.publicClient.estimateGas({ account: address, to: request.address, data });
-      if (estimate > bundleGasLimit) throw new BundleGasLimitError(estimate, BigInt(bundleGasLimit));
+      if (estimate > bundleGasLimit) {
+        const operationId = pendingCreatorOperationId(address, tx);
+        if (operationId) {
+          throw new CreatorOperationRecoveryError(
+            `Check creator-wallet operation ${operationId} with \`abxfs auth operation ${operationId}\` before splitting this bundle.`,
+            { operationId, recoveryCommand: "abxfs auth operation" },
+          );
+        }
+        throw new BundleGasLimitError(estimate, BigInt(bundleGasLimit));
+      }
     }
     session ??= openSponsoredSession(chainKey, {
       env,
@@ -127,18 +148,13 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       if (signer.address.toLowerCase() !== address.toLowerCase()) {
         throw new CliRefusal("The creator wallet changed after review. Review the project write again.");
       }
-      const sent = await signer.send({
-        op: `abxfs-${operation}`,
-        to: request.address,
-        data,
-        value: "0x0",
-        chainId: chain.chainId,
-        summary: "Store ABX FS content or publish the reviewed project",
-        fields: {},
-      }, { recover: true });
+      const sent = await signer.send(tx, { recover: true });
       return sent.txHash;
     } catch (error) {
       if (error instanceof CreatorSponsorshipBudgetError || error instanceof CreatorOperationRecoveryError) throw error;
+      if (request.functionName === "multicall" && SponsorshipGasLimitError && error instanceof SponsorshipGasLimitError) {
+        throw new BundleGasLimitError(error.gas, error.limit);
+      }
       const message = error instanceof Error ? error.message : "Creator-wallet operation failed.";
       throw new CliRefusal(message);
     }

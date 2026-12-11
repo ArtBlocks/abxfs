@@ -1,5 +1,14 @@
 # @artblocks/abxfs-cli
 
+## 0.9.2
+
+### Patch Changes
+
+- f9d4412: Apply the sponsored upload and update bundle limit on Base, Arbitrum, and both Sepolia testnets. Split oversized content before submission, including an estimate refused locally by the shared signer.
+- Updated dependencies [f9d4412]
+  - @artblocks/abxfs-sdk@0.9.2
+  - @artblocks/abxfs-pinning@0.1.12
+
 ## 0.9.1
 
 ### Patch Changes
