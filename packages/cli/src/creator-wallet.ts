@@ -9,9 +9,10 @@ import {
   sponsoredWalletAddress,
   type SponsoredSession,
 } from "@artblocks/abx-creator-wallet";
-import { AbxfsClient } from "@artblocks/abxfs-sdk";
+import { AbxfsClient, BundleGasLimitError } from "@artblocks/abxfs-sdk";
 import { createWalletClient, custom, encodeFunctionData, type Abi, type WalletClient } from "viem";
 
+import { sponsoredBundleGasLimit } from "./bundle-gas.js";
 import { createClient } from "./client.js";
 import type { ChainConfig } from "./config.js";
 import type { Report } from "./json-action.js";
@@ -90,6 +91,7 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
   const read = createClient(chain);
   const address = await sponsoredWalletAddress(chainKey, { env, requireSponsorshipBudget: true });
   if (await read.publicClient.getChainId() !== chain.chainId) throw new CliRefusal("The FS RPC is on the wrong chain.");
+  const bundleGasLimit = sponsoredBundleGasLimit(chain.chainId);
   let session: Promise<SponsoredSession> | undefined;
   let closed = false;
   const walletClient = createWalletClient({
@@ -110,6 +112,11 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       functionName: request.functionName as string,
       args: request.args as readonly unknown[] | undefined,
     });
+    if (bundleGasLimit !== undefined && request.functionName === "multicall") {
+      // Use the estimate pinned by the content executor if it has a confirmed dependency block.
+      const estimate = request.gas ?? await read.publicClient.estimateGas({ account: address, to: request.address, data });
+      if (estimate > bundleGasLimit) throw new BundleGasLimitError(estimate, BigInt(bundleGasLimit));
+    }
     session ??= openSponsoredSession(chainKey, {
       env,
       recoveryCommand: "abxfs auth operation",

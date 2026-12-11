@@ -16,6 +16,7 @@ import {
 } from "@artblocks/abxfs-sdk";
 
 import { parsePositiveInt, parseTokenId } from "../args.js";
+import { resolveCliBundleGas } from "../bundle-gas.js";
 import { createOrgClient } from "../client.js";
 import { FASTLZ_HELP, resolveContentOptions } from "../codec.js";
 import { loadConfig, requireOrg, resolveChain } from "../config.js";
@@ -49,7 +50,8 @@ export function updateCommand(): Command {
     .option(
       "--max-bundle-gas <gas>",
       "max estimated gas per multicall bundle, a positive whole number, counted as the chain's per-transaction cap counts it " +
-        "(all gas, or only execution gas under EIP-8037); defaults to the chain's defaultBundleGasBudget, else 12000000",
+        "(all gas, or only execution gas under EIP-8037); defaults to the chain's defaultBundleGasBudget, else 12000000. " +
+        "Base Sepolia --embedded plans cap this at 10000000",
     )
     .option("--presentation <method>", "explicit presentation choice: auto|chain-gateway|embedded|ipfs (omitted preserves saved method)")
     .option("--presentation-path <path>", "explicit presentation entrypoint (omitted preserves saved source/path)")
@@ -130,7 +132,7 @@ export function updateCommand(): Command {
         }
 
         const { codec, fastLz } = resolveContentOptions(chain, opts);
-        const maxBundleGas = maxBundleGasFlag ?? chain.defaultBundleGasBudget;
+        const maxBundleGas = resolveCliBundleGas(chain.chainId, maxBundleGasFlag ?? chain.defaultBundleGasBudget, opts.embedded === true);
 
         let newContent: FileDescriptor[] | FileDescriptor;
         let emptyDirectories: string[] = [];
