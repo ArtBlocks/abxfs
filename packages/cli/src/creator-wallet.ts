@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import * as creatorWallet from "@artblocks/abx-creator-wallet";
 import {
   ABX_SERVICES_API_KEY_VAR,
   CreatorOperationRecoveryError,
@@ -12,18 +13,19 @@ import {
 import { AbxfsClient, BundleGasLimitError } from "@artblocks/abxfs-sdk";
 import { createWalletClient, custom, encodeFunctionData, type Abi, type WalletClient } from "viem";
 
-import { sponsoredBundleGasLimit } from "./bundle-gas.js";
+import { sponsoredBundleGasLimit, sponsoredChainKeys } from "./bundle-gas.js";
 import { createClient } from "./client.js";
 import type { ChainConfig } from "./config.js";
 import type { Report } from "./json-action.js";
 import { CliRefusal, registerSecret } from "./redact.js";
 
-const sponsoredChainKeys = new Map([
-  [8453, "base"],
-  [84532, "base-sepolia"],
-  [42161, "arbitrum"],
-  [421614, "arbitrum-sepolia"],
-]);
+// The current dependency also supports signer builds from before this typed refusal existed.
+const compatibleCreatorWallet = creatorWallet as typeof creatorWallet & {
+  CreatorSponsorshipGasLimitError?: new (gas: bigint) => Error & { gas: bigint; limit: bigint };
+};
+const SponsorshipGasLimitError = "CreatorSponsorshipGasLimitError" in compatibleCreatorWallet
+  ? compatibleCreatorWallet.CreatorSponsorshipGasLimitError
+  : undefined;
 
 export function accountEnvPath(): string {
   return resolve(".env");
@@ -139,6 +141,9 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       return sent.txHash;
     } catch (error) {
       if (error instanceof CreatorSponsorshipBudgetError || error instanceof CreatorOperationRecoveryError) throw error;
+      if (request.functionName === "multicall" && SponsorshipGasLimitError && error instanceof SponsorshipGasLimitError) {
+        throw new BundleGasLimitError(error.gas, error.limit);
+      }
       const message = error instanceof Error ? error.message : "Creator-wallet operation failed.";
       throw new CliRefusal(message);
     }

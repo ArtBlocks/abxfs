@@ -114,7 +114,7 @@ export function uploadCommand(): Command {
       "--max-bundle-gas <gas>",
       "max estimated gas per multicall bundle, a positive whole number, counted as the chain's per-transaction cap counts it " +
         "(all gas, or only execution gas under EIP-8037); defaults to the chain's defaultBundleGasBudget, else 12000000. " +
-        "Base Sepolia --embedded plans cap this at 10000000",
+        "Sponsored --embedded plans cap this at 10000000",
     )
     .option("--embedded", "use your ABX creator wallet with eligible sponsored gas on Base, Arbitrum, or their Sepolia testnets")
     .option("--yes", "send without asking (the plan is still printed). Required when there is no terminal to confirm on")

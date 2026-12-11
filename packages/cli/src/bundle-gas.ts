@@ -1,11 +1,22 @@
-import { baseSepolia } from "viem/chains";
+import * as creatorWallet from "@artblocks/abx-creator-wallet";
+import { arbitrum, arbitrumSepolia, base, baseSepolia } from "viem/chains";
 
-// A 10M contract estimate leaves 1.9M below the 14.4M bundler cap after the
-// shared signer adds its 25% buffer. That remaining room is for UserOperation overhead.
-const BASE_SEPOLIA_SPONSORED_BUNDLE_GAS = 10_000_000;
+export const sponsoredChainKeys = new Map<number, string>([
+  [base.id, "base"],
+  [baseSepolia.id, "base-sepolia"],
+  [arbitrum.id, "arbitrum"],
+  [arbitrumSepolia.id, "arbitrum-sepolia"],
+]);
+
+// Older supported versions of the shared signer do not export their planning budget.
+// 10M with 25% padding leaves 1.9M for overhead under the assumed bundler ceiling.
+const sponsoredCallGasBudget =
+  "SPONSORED_CALL_GAS_BUDGET" in creatorWallet && typeof creatorWallet.SPONSORED_CALL_GAS_BUDGET === "number"
+    ? creatorWallet.SPONSORED_CALL_GAS_BUDGET
+    : 10_000_000;
 
 export function sponsoredBundleGasLimit(chainId: number): number | undefined {
-  return chainId === baseSepolia.id ? BASE_SEPOLIA_SPONSORED_BUNDLE_GAS : undefined;
+  return sponsoredChainKeys.has(chainId) ? sponsoredCallGasBudget : undefined;
 }
 
 export function resolveCliBundleGas(chainId: number, requested: number | undefined, sponsored: boolean): number | undefined {
