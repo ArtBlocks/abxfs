@@ -218,6 +218,17 @@ describe.skipIf(SHOULD_SKIP)("cli smoke", () => {
   }, 120_000);
 });
 
+describe("verify flag conflict", () => {
+  it("rejects --on-chain with --local before any codec or RPC setup", async () => {
+    const cid = `0x${"11".repeat(32)}`;
+    for (const flags of [["--on-chain", "--local"], ["--local", "--on-chain"]]) {
+      await expect(buildProgram().parseAsync(["node", "abxfs", "verify", cid, ...flags])).rejects.toThrow(
+        /--on-chain and --local are mutually exclusive/,
+      );
+    }
+  });
+});
+
 async function runVerify(args: string[]): Promise<string> {
   const logs: string[] = [];
   const origLog = console.log;
