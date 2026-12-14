@@ -648,6 +648,17 @@ async function maybeCreateProject(
   report({ org, tokenId, phase: "publishing" });
   const published = await orgClient.publishAndTag(tokenId, result.rootCid, opts.tag ? { tag: opts.tag } : {})
     .catch((error: unknown) => {
+      // The mint already completed. Resume into this project only after resolving the
+      // publish outcome. Confirmed partial publications keep their tag-only recovery.
+      const alreadyPublished = (error as { published?: boolean } | null)?.published === true;
+      if (!alreadyPublished && operationRecoveryFrom(error)) {
+        const info = `abxfs info --org ${org} --project-id ${tokenId} --chain ${sh(network.name)}`;
+        const resumeCommand = recovery.command(org, String(tokenId));
+        report({ recovery: [info], resumeCommand, retryPublish: false });
+        console.error(`Project #${tokenId} already exists in ${org}. Check the wallet operation and project history before resuming.`);
+        console.error(info);
+        console.error(`If the operation failed and the root remains unpublished, preview resuming this project: ${resumeCommand} --dry-run`);
+      }
       if (!(error instanceof CreatorSponsorshipBudgetError)) throw error;
       throw new PendingWriteError(
         `${error.message} Project #${tokenId} already exists. Resume publication with the command below.`,

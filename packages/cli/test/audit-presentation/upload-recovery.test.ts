@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CreatorOperationRecoveryError } from "@artblocks/abx-creator-wallet";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const h = vi.hoisted(() => ({
-  fail: "" as "" | "set-target" | "set-method" | "inspect-result" | "set-name" | "readback-version" | "setting-tag",
+  fail: "" as "" | "set-target" | "set-method" | "inspect-result" | "set-name" | "readback-version" | "setting-tag" | "pending-publish",
   calls: [] as string[], inspections: 0, targetError: "", refusal: false, versionCount:1, configuredFlags:0,
 }));
 vi.mock("@artblocks/abxfs-sdk", async original => ({
@@ -20,8 +21,14 @@ vi.mock("../../src/client.js", async () => {
     assertCanPublish: async () => {},
     readProject: async () => ({versionCount:h.versionCount,cid:h.versionCount ? `0x${"ab".repeat(32)}` : null,kind:1,name:"art"}),
     mintProject: async () => { h.calls.push("mint"); return { tokenId: 7n }; },
-    publishAndTag: async () => { h.calls.push("publish");
-      if(h.fail === "readback-version" || h.fail === "setting-tag") throw Object.assign(new Error("confirmed publish needs followup"),{published:true,retryPublish:false,phase:h.fail,root:`0x${"ab".repeat(32)}`,org:"0x00000000000000000000000000000000000000a1",tokenId:7n,publishTxHash:"0xpublish",...(h.fail === "setting-tag" ? {versionNumber:1n} : {})});
+    publishAndTag: async () => {
+      if (h.fail === "pending-publish") throw new CreatorOperationRecoveryError("publish pending", {
+        operationId: "op_publication", recoveryCommand: "abxfs auth operation", nextAction: "check_status",
+      });
+      h.calls.push("publish");
+      if(h.fail === "readback-version" || h.fail === "setting-tag") throw Object.assign(new Error("confirmed publish needs followup", {
+        cause: new CreatorOperationRecoveryError("status needs inspection", { operationId: "op_followup", recoveryCommand: "abxfs auth operation" }),
+      }),{published:true,retryPublish:false,phase:h.fail,root:`0x${"ab".repeat(32)}`,org:"0x00000000000000000000000000000000000000a1",tokenId:7n,publishTxHash:"0xpublish",...(h.fail === "setting-tag" ? {versionNumber:1n} : {})});
       return { versionNumber: 1n,publishTxHash:"0xpublish" }; },
     setProjectName: async () => {if(h.fail === "set-name") throw new Error("name write failed");return "0x12";},
     configurePresentationTarget: async () => {
@@ -122,8 +129,33 @@ it.each([["readback-version","published_readback_pending"],["setting-tag","publi
  const result=JSON.parse(output.at(-1)!);
  expect(result).toMatchObject({ok:false,published:true,outcome,retryPublish:false,root:ROOT,tokenId:"7",publishTxHash:"0xpublish",phase:phase === "set-name" ? "setting-name" : phase});
  if(phase === "readback-version") expect(result.versionNumber).toBeUndefined();
+ expect(result.resumeCommand).toBeUndefined();
  expect(h.calls.filter(c=>c === "publish")).toHaveLength(1);expect(h.calls.filter(c=>c === "mint")).toHaveLength(1);
  expect(h.calls).not.toContain("set-target");expect(h.calls).not.toContain("set-method");
+});
+
+it("keeps a freshly minted project in recovery when its sponsored publication is uncertain", async () => {
+  h.fail = "pending-publish";
+  await uploadCommand().parseAsync([dir, "--name", "art", "--org", ORG, "--chain", "base-sepolia", "--yes", "--json"],
+    { from: "user" });
+  const failure = JSON.parse(output.at(-1)!);
+  expect(failure).toMatchObject({
+    outcome: "creator_operation_pending", root: ROOT, org: ORG, tokenId: "7", retryPublish: false,
+    recovery: ["abxfs auth operation op_publication", `abxfs info --org ${ORG} --project-id 7 --chain base-sepolia`],
+  });
+  expect(failure.resumeCommand).toContain("--project-id 7");
+  expect(h.calls.filter(call => call === "mint")).toHaveLength(1);
+  expect(h.calls).not.toContain("publish");
+
+  // After separately checking the earlier operation and project history, follow
+  // the proposed command for the existing token rather than the original mint.
+  h.fail = "";
+  h.versionCount = 0;
+  const argv = Array.from(failure.resumeCommand.matchAll(/'([^']*)'|([^ ]+)/g) as IterableIterator<RegExpMatchArray>,
+    (word) => word[1] ?? word[2]!);
+  await uploadCommand().parseAsync([...argv.slice(2), "--yes"], { from: "user" });
+  expect(h.calls.filter(call => call === "mint")).toHaveLength(1);
+  expect(h.calls.filter(call => call === "publish")).toHaveLength(1);
 });
 
 it.each([0,4])("initializes Auto for a pre-minted empty project with flags %s without minting another token",async flags=>{
