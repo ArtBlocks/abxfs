@@ -14,15 +14,20 @@
  *
  * Runs the real SDK reads over a stub public client.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CreatorOperationRecoveryError } from "@artblocks/abx-creator-wallet";
 
 const h = vi.hoisted(() => ({ calls: [] as string[], client: {} as Record<string, unknown> }));
 vi.mock("../../src/client.js", () => ({
   createClient: () => h.client,
   createOrgClient: async () => h.client,
+}));
+vi.mock("../../src/creator-wallet.js", () => ({
+  creatorWriteWallet: async () => ({ client: h.client, close: async () => {} }),
+  showCreatorSponsorshipPreview: async () => {},
 }));
 
 import { mockClient, CONTENT_ADDRESSES } from "../helpers/mock-client.js";
@@ -93,6 +98,7 @@ function setup(stub: Stub) {
   const pc = stubPublicClient(stub);
   const orgClient = mockClient({
     mayMint: async () => true,
+    assertCanPublish: async () => {},
     mintProject: async () => (h.calls.push("mintProject"), { tokenId: 3n, txHash: "0x" + "12".repeat(32) }),
     publishAndTag: async () => (h.calls.push("publishAndTag"), { versionNumber: 1n }),
     setProjectName: async () => (h.calls.push("setProjectName"), "0x" + "12".repeat(32)),
@@ -172,4 +178,40 @@ describe("implicit org choice when a read fails", () => {
     expect(h.calls.some((c) => c.startsWith("createOrg:"))).toBe(false);
     expect(h.calls).toEqual(expect.arrayContaining(["upload", "mintProject", "publishAndTag", "setProjectName"]));
   });
+});
+
+it("resumes an interrupted sponsored first upload in the project the factory already created", async () => {
+  setup({ administered: [] });
+  const dir = site();
+  const priorExitCode = process.exitCode;
+  const upload = h.client.upload as () => Promise<unknown>;
+  h.client.upload = async () => {
+    h.calls.push("stopped-content");
+    throw new CreatorOperationRecoveryError("unconfirmed", {
+      operationId: "op_fixture", recoveryCommand: "abxfs auth operation",
+    });
+  };
+  try {
+    await uploadCommand().parseAsync([dir, "--name", "site", "--embedded", "--yes", "--chain", "base-sepolia", "--json"],
+      { from: "user" });
+    const result = JSON.parse(out.at(-1)!);
+    expect(result).toMatchObject({
+      outcome: "creator_operation_pending", retryPublish: false,
+      org: "0x00000000000000000000000000000000000000c3", tokenId: "0",
+      root: "0x" + "cd".repeat(32),
+    });
+    expect(result.resumeCommand).toContain("--project-id 0");
+    expect(h.calls).not.toContain("publishAndTag");
+
+    h.client.upload = upload;
+    const args = Array.from(result.resumeCommand.matchAll(/'([^']*)'|([^ ]+)/g) as IterableIterator<RegExpMatchArray>,
+      (word) => word[1] ?? word[2]!);
+    await uploadCommand().parseAsync([...args.slice(2), "--yes"], { from: "user" });
+    expect(h.calls.filter((call) => call.startsWith("createOrg:"))).toHaveLength(1);
+    expect(h.calls).not.toContain("mintProject");
+    expect(h.calls.filter((call) => call === "publishAndTag")).toHaveLength(1);
+  } finally {
+    process.exitCode = priorExitCode;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -381,10 +381,11 @@ projects uses the current factory; explicit `--org` remains available for suppor
 older orgs. A retired intermediate factory is explained explicitly rather than
 silently creating or migrating a project.
 
-#If an embedded upload or update has an uncertain send, JSON reports the saved ID in
-`operationRecovery.operationId`. Check it with `abxfs auth operation <id>`. The creator
-wallet reconciles an identical transaction against the saved operation before it prepares a
-new send.
+If an embedded upload or update stops during submission, JSON supplies
+`operationRecovery.operationId`. Check it with `abxfs auth operation <id> --json`.
+An uncertain outcome holds the original operation. A `creator_operation_not_broadcast`
+outcome allows a new, reviewed attempt. When an interrupted upload already created its
+project, use its `resumeCommand` to continue with that project and the same content root.
 
 ## Permanent presentation locks
 

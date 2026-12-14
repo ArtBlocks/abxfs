@@ -128,7 +128,9 @@ export async function creatorWriteWallet(chain: ChainConfig, operation: "upload"
       // Use the estimate pinned by the content executor if it has a confirmed dependency block.
       const estimate = request.gas ?? await read.publicClient.estimateGas({ account: address, to: request.address, data });
       if (estimate > bundleGasLimit) {
-        const operationId = pendingCreatorOperationId(address, tx);
+        const pendingOperationId: (wallet: Parameters<typeof pendingCreatorOperationId>[0], request: typeof tx, command?: string) =>
+          ReturnType<typeof pendingCreatorOperationId> = pendingCreatorOperationId;
+        const operationId = pendingOperationId(address, tx, "abxfs auth operation");
         if (operationId) {
           throw new CreatorOperationRecoveryError(
             `Check creator-wallet operation ${operationId} with \`abxfs auth operation ${operationId}\` before splitting this bundle.`,

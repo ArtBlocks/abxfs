@@ -43,7 +43,7 @@ import { CliRefusal, redact } from "../redact.js";
 import { safe, shellArg, txHash } from "../text.js";
 import { confirmWrite, describeOrg, DRY_RUN_FEE_QUOTE, estimateCreateOrgGas, WRITE_GAS, type WriteStep } from "../write-plan.js";
 
-import { jsonAction, type Report } from "../json-action.js";
+import { jsonAction, operationRecoveryFrom, type Report } from "../json-action.js";
 import { publicationPresentation } from "../publication-presentation.js";
 
 type Kind = "file" | "directory" | "auto";
@@ -280,18 +280,29 @@ export function uploadCommand(): Command {
       try {
         const resolved = target ? await executeTarget(client, target, recovery) : undefined;
 
-        console.log(kleur.gray("  large uploads are many transactions; if one is interrupted, run the same command again: what is already on chain is skipped"));
+        console.log(kleur.gray(creator
+          ? "  sponsored uploads use multiple transactions; check any unfinished wallet operation before changing or resuming the plan"
+          : "  large uploads are many transactions; if one is interrupted, run the same command again: what is already on chain is skipped"));
         const onFileUploaded = (f: { path: string; chunkIds: unknown[] }) =>
           console.log(kleur.gray("•"), safe(f.path), kleur.gray(`(${f.chunkIds.length} chunk${f.chunkIds.length === 1 ? "" : "s"})`));
         const result = await (file
           ? client.uploadFile(file, { codec, fastLz, ...gas, onProgress, onFileUploaded })
           : client.upload(files, { codec, fastLz, emptyDirectories, ...gas, onProgress, onFileUploaded })
         ).catch((cause: unknown) => {
-          if (!(cause instanceof CreatorSponsorshipBudgetError) || resolved?.firstTokenId === undefined) throw cause;
+          if (resolved?.firstTokenId === undefined) throw cause;
+          const operation = operationRecoveryFrom(cause);
+          const resumeCommand = recovery.command(resolved.org, String(resolved.firstTokenId));
+          if (operation) {
+            report({ org: resolved.org, tokenId: resolved.firstTokenId, phase: "storing-content", resumeCommand });
+            console.error(`Project #${resolved.firstTokenId} already exists in ${resolved.org}. Check the operation before resuming this project.`);
+            console.error(resumeCommand);
+            throw cause;
+          }
+          if (!(cause instanceof CreatorSponsorshipBudgetError)) throw cause;
           const reason = cause instanceof Error ? cause.message : "Content upload stopped.";
           throw new PendingWriteError(
             `${reason} The first project exists. Resume its content upload with the command below.`,
-            recovery.command(resolved.org, String(resolved.firstTokenId)),
+            resumeCommand,
           );
         });
         console.log(kleur.green("✓"), file ? "file root:" : "root directory:", result.rootCid);
@@ -637,6 +648,17 @@ async function maybeCreateProject(
   report({ org, tokenId, phase: "publishing" });
   const published = await orgClient.publishAndTag(tokenId, result.rootCid, opts.tag ? { tag: opts.tag } : {})
     .catch((error: unknown) => {
+      // The mint already completed. Resume into this project only after resolving the
+      // publish outcome. Confirmed partial publications keep their tag-only recovery.
+      const alreadyPublished = (error as { published?: boolean } | null)?.published === true;
+      if (!alreadyPublished && operationRecoveryFrom(error)) {
+        const info = `abxfs info --org ${org} --project-id ${tokenId} --chain ${sh(network.name)}`;
+        const resumeCommand = recovery.command(org, String(tokenId));
+        report({ recovery: [info], resumeCommand, retryPublish: false });
+        console.error(`Project #${tokenId} already exists in ${org}. Check the wallet operation and project history before resuming.`);
+        console.error(info);
+        console.error(`If the operation failed and the root remains unpublished, preview resuming this project: ${resumeCommand} --dry-run`);
+      }
       if (!(error instanceof CreatorSponsorshipBudgetError)) throw error;
       throw new PendingWriteError(
         `${error.message} Project #${tokenId} already exists. Resume publication with the command below.`,
