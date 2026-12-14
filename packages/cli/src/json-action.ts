@@ -1,7 +1,7 @@
 import { CreatorOperationRecoveryError } from "@artblocks/abx-creator-wallet";
 import { redact } from "./redact.js";
 
-function recoveryFrom(error: unknown) {
+export function operationRecoveryFrom(error: unknown) {
   for (let depth = 0; depth < 8 && error instanceof Error; depth++) {
     if (error instanceof CreatorOperationRecoveryError) return error.recovery;
     error = error.cause;
@@ -22,8 +22,10 @@ export async function jsonAction(enabled: boolean | undefined, action: (report: 
       publishTxHash: e.publishTxHash, versionNumber: e.versionNumber, receiptVersion: e.receiptVersion,
       tagTxHash: e.tagTxHash, nameTxHash: e.nameTxHash, txHashes: e.txHashes, phase: e.phase });
     const phase = e.phase ?? state.phase;
-    const operationRecovery = recoveryFrom(error);
-    const outcome = !state.published ? (operationRecovery ? "creator_operation_pending" : "failed") : phase === "readback-version" ? "published_readback_pending"
+    const operationRecovery = operationRecoveryFrom(error);
+    const nextAction = (operationRecovery as { nextAction?: string } | undefined)?.nextAction;
+    const outcome = !state.published ? (nextAction === "review_and_retry" ? "creator_operation_not_broadcast"
+      : operationRecovery ? "creator_operation_pending" : "failed") : phase === "readback-version" ? "published_readback_pending"
       : phase === "setting-tag" ? "published_tag_pending"
         : phase === "setting-name" || phase === "set-name" ? "published_name_pending"
         : ["set-target", "set-method", "inspect-result"].includes(String(phase)) ? "published_presentation_pending" : "published_followup_pending";

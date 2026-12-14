@@ -55,16 +55,30 @@ export function authCommand(): Command {
       console.log("To revoke the current API key, use abxfs auth logout.");
     }));
   auth.addCommand(new Command("operation")
-    .description("Read the status of a creator-wallet operation")
+    .description("Read durable status and the next recovery action")
     .argument("<id>")
-    .action(async (id: string) => {
+    .option("--json", "print one machine-readable status result")
+    .action(async (id: string, opts: { json?: boolean }) => {
       const token = creatorToken();
       if (!token) throw new Error("Sign in with abxfs auth login first.");
       // The shared provider looks up the operation by account and ID regardless of the transaction's chain.
       const op = await sponsoredOperationStatus("base-sepolia", id, { env: { [ABX_SERVICES_API_KEY_VAR]: token } });
-      console.log(`Creator-wallet operation ${op.operationId} is ${op.state}.`);
-      if (op.transactionHash) console.log(`Transaction: ${op.transactionHash}`);
-      if (op.errorCode) console.log(`Error: ${op.errorCode}`);
+      const { operationId, state, chainId, paymentMode, transactionHash, userOperationHash, errorCode } = op;
+      // Older shared wallets preserve the service's stable state and error code.
+      const nextAction = "nextAction" in op ? op.nextAction
+        : state === "confirmed" || (state === "failed" && errorCode === "provider_transaction_execution_reverted" && transactionHash)
+          ? "verify_receipt"
+        : state === "failed" && errorCode === "provider_transaction_not_broadcast" ? "review_and_retry"
+        : "check_status";
+      if (opts.json) {
+        console.log(JSON.stringify({ operationId, state, chainId, paymentMode, transactionHash, userOperationHash, errorCode, nextAction }));
+        return;
+      }
+      console.log(`Creator-wallet operation ${operationId} is ${state}.`);
+      if (transactionHash) console.log(`Transaction: ${transactionHash}`);
+      if (userOperationHash) console.log(`User operation: ${userOperationHash}`);
+      if (errorCode) console.log(`Error: ${errorCode}`);
+      console.log(`Next action: ${String(nextAction).replaceAll("_", " ")}.`);
     }));
   return auth;
 }
