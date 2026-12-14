@@ -30,7 +30,7 @@ test("a definitive pre-broadcast refusal keeps the original project and only pro
   const operation = {
     operationId: "op_rejected",
     recoveryCommand: "abxfs auth operation",
-    nextAction: "review_and_retry",
+    nextAction: "review_and_retry" as const,
   };
   const resumeCommand = "abxfs upload ./art --embedded --project-id 3";
   await jsonAction(true, async (report) => {
