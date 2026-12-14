@@ -24,8 +24,10 @@ export async function jsonAction(enabled: boolean | undefined, action: (report: 
     const phase = e.phase ?? state.phase;
     const operationRecovery = operationRecoveryFrom(error);
     const nextAction = (operationRecovery as { nextAction?: string } | undefined)?.nextAction;
-    const outcome = !state.published ? (nextAction === "review_and_retry" ? "creator_operation_not_broadcast"
-      : operationRecovery ? "creator_operation_pending" : "failed") : phase === "readback-version" ? "published_readback_pending"
+    const operationOutcome = nextAction === "review_and_retry" ? "creator_operation_not_broadcast"
+      : nextAction === "review_reverted" ? "creator_operation_reverted"
+      : operationRecovery ? "creator_operation_pending" : "failed";
+    const outcome = !state.published ? operationOutcome : phase === "readback-version" ? "published_readback_pending"
       : phase === "setting-tag" ? "published_tag_pending"
         : phase === "setting-name" || phase === "set-name" ? "published_name_pending"
         : ["set-target", "set-method", "inspect-result"].includes(String(phase)) ? "published_presentation_pending" : "published_followup_pending";

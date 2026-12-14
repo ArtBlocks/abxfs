@@ -66,8 +66,8 @@ export function authCommand(): Command {
       const { operationId, state, chainId, paymentMode, transactionHash, userOperationHash, errorCode } = op;
       // Older shared wallets preserve the service's stable state and error code.
       const nextAction = "nextAction" in op ? op.nextAction
-        : state === "confirmed" || (state === "failed" && errorCode === "provider_transaction_execution_reverted" && transactionHash)
-          ? "verify_receipt"
+        : state === "confirmed" && transactionHash ? "verify_receipt"
+        : state === "failed" && errorCode === "provider_transaction_execution_reverted" ? "review_reverted"
         : state === "failed" && errorCode === "provider_transaction_not_broadcast" ? "review_and_retry"
         : "check_status";
       if (opts.json) {

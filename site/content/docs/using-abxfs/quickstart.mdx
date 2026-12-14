@@ -66,7 +66,8 @@ when each transaction is submitted. If the budget stops an upload, the confirmed
 can be reused when you resume. Follow the printed recovery command when a project already exists.
 For an uncertain submission, run the read-only `abxfs auth operation <id> --json`. Use
 `nextAction` to decide what to do. `check_status` means preserve the operation and keep checking.
-`verify_receipt` means verify the existing transaction. `review_and_retry` means the provider
+`verify_receipt` means verify the existing transaction. `review_reverted` means inspect the
+on-chain failure before preparing a corrected attempt. `review_and_retry` means the provider
 confirmed no broadcast. Review the cause, the original root and project, and the remaining
 steps before starting a new attempt. An existing project keeps its original ID. Use the
 project-specific `resumeCommand` if the result supplies one.

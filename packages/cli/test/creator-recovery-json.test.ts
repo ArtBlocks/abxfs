@@ -47,3 +47,21 @@ test("a definitive pre-broadcast refusal keeps the original project and only pro
     recovery: ["abxfs auth operation op_rejected"],
   });
 });
+
+test("a documented on-chain revert is distinct from a pending submission", async () => {
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  const operation = {
+    operationId: "op_reverted",
+    recoveryCommand: "abxfs auth operation",
+    nextAction: "review_reverted" as const,
+  };
+  await jsonAction(true, async () => {
+    throw new CreatorOperationRecoveryError("provider reported an on-chain revert", operation);
+  });
+  expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toMatchObject({
+    ok: false,
+    outcome: "creator_operation_reverted",
+    retryPublish: false,
+    operationRecovery: operation,
+  });
+});
