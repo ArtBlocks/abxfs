@@ -16,6 +16,9 @@ export function verifyCommand(): Command {
     .option("--on-chain", "only query the on-chain resolver")
     .option("--local", "only compute locally")
     .action(async (cid: string, opts: { chain?: string; onChain?: boolean; local?: boolean }) => {
+      if (opts.onChain && opts.local) {
+        throw new Error("--on-chain and --local are mutually exclusive; pass only one, or neither to compare both");
+      }
       await autoRegisterNodeCodecs();
       const cfg = loadConfig();
       const chain = resolveChain(cfg, opts.chain);
