@@ -1,5 +1,11 @@
 # @artblocks/abxfs-cli
 
+## 0.10.1
+
+### Patch Changes
+
+- a6c5e30: `abxfs verify` now rejects `--on-chain` combined with `--local` up front, with an error naming both flags.
+
 ## 0.10.0
 
 ### Minor Changes
