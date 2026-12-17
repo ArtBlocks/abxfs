@@ -382,15 +382,15 @@ layer works on its own.
 - ENS short links (opt-in per gateway): `https://<label>.<content domain>/` redirects to the project `<label>.eth`
   points at with its `io.abx.fs` text record, a CAIP-19 asset id, `eip155:<chain>/erc721:<org>/<token id>`, at its
   latest version (a record cannot pin one). The gateway reads the record on the ENS chain it is configured with,
-  through the Universal Resolver with CCIP-Read off, and answers with a temporary redirect to the project's own host,
-  path and query kept. It never serves the project on the alias: the name's owner can repoint it, and a project served
-  there would leave its browser storage to the next. It is the one host that names no chain, and the one name ABX FS
+  through the Universal Resolver with CCIP-Read off. By default it redirects to the project's own host, keeping the
+  path and query. An embedded gateway can serve the project directly at the name with `hostMode.ens.serve`, in which
+  case browser storage stays at that hostname when the record changes. It is the one host that names no chain, and the one name ABX FS
   reads: an ENS name is an address of its own, owned and transferable on chain, not a label anyone can copy. Nothing on
   the ABX FS side writes, records, approves or indexes a link; the record is the name owner's to set or clear, in the
   ENS app or any tool that writes ENS records. Only a label that is a hostname and that ENSIP-15 leaves unchanged
   (`a-z0-9-`, no hyphen at either end, no `--` as the 3rd and 4th characters) has a short link, and a label shaped like
   a project or root host is always that. A filter sees `ens:<chain>:<label>.eth` with the project and org the record
-  names before the redirect, and the project's own host is filtered as always. A gateway may also list parents
+  names before the redirect or direct serving, and the project's own host is filtered as always. A gateway may also list parents
   (`hostMode.ens.parents`): `https://<label>.<parent>.<content domain>/` reads `<label>.<parent>.eth`'s record the same
   way, one level deep only, with the subject `ens:<chain>:<label>.<parent>.eth`. A host with a dot in its label part is
   that and nothing else, so a project or root host never reads as a subname. For a listed parent whose subnames live

@@ -24,8 +24,8 @@ export interface FilterContext {
    * if ANY of them matches. See `subjects.ts`.
    *
    * The handler calls the filter up to THREE times for one request: first with what the URL names (before
-   * any chain read; an ENS short link is called once, after its record is read, with the name, the project it points
-   * at and that project's org, before it redirects); for a project, again with the ROOT the project resolved to added; and again, once the
+   * any project read, with the name, project and org after resolving an ENS record); for a project served here,
+   * again with the ROOT the project resolved to added; and again, once the
    * path is located, with the CID actually SERVED added (a file, or the directory being listed), when that is
    * not the root itself. So a filter MUST be idempotent and side-effect free, and must treat a `root:` subject
    * it sees on any request as it would on a root request. (A blocked file is therefore refused under every
@@ -39,8 +39,8 @@ export interface FilterContext {
 /**
  * Your policy, as a function. Return `{ allow: false }` to refuse with 451.
  *
- * It runs before the chain is read, so a refused request costs nothing, and it sees only what the URL
- * names — never the content. Filtering by what the bytes are is a different job and not this one.
+ * It runs before project content is read and sees the subjects a URL names or resolves to. It receives
+ * identifiers rather than the content bytes.
  * With no filter at all the gateway serves everything it can resolve, which is the protocol's own
  * position: anyone can write bytes, and the gateway is a reader.
  */
@@ -73,12 +73,11 @@ export interface GatewayOptions {
    *
    * `ens` also answers ENS short links: `<label>.<baseHost>` redirects (307, path and query kept) to the latest
    * version of the project whose `io.abx.fs` record `<label>.eth` holds on ENS chain `chainId` (one of the chains
-   * served). It never serves the project itself: the name's owner can repoint it, and a project served on the alias
-   * would leave its storage there for the next. Off unless set: each unknown label costs an ENS read, which a project
-   * or root host never does.
+   * served). Set `ens.serve` to serve the latest version directly at the ENS hostname. Browser storage at that
+   * hostname follows the name when it is repointed. ENS resolution is off unless configured.
    *
-   * `ens.parents` also answers subnames of these names: with `["tinyuri"]`, `<label>.tinyuri.<baseHost>` redirects
-   * through `<label>.tinyuri.eth`'s record, the same way. Every other two-label host stays a 404. Each parent needs its
+   * `ens.parents` also answers subnames of these names: with `["tinyuri"]`, `<label>.tinyuri.<baseHost>` follows
+   * `<label>.tinyuri.eth`'s record, the same way. Every other two-label host stays a 404. Each parent needs its
    * own wildcard certificate (`*.tinyuri.<baseHost>`).
    *
    * `ens.offchain` follows CCIP-Read for a listed parent whose subnames live on an L2: for `tinyuri`, a lookup raised by
@@ -87,7 +86,7 @@ export interface GatewayOptions {
    */
   hostMode?: {
     baseHost: string;
-    ens?: { chainId: number; parents?: readonly string[]; offchain?: Readonly<Record<string, EnsOffchainPin>> };
+    ens?: { chainId: number; serve?: boolean; parents?: readonly string[]; offchain?: Readonly<Record<string, EnsOffchainPin>> };
   };
   /**
    * Serve ONE project at the root of the host, instead of the whole namespace. Every path is a path

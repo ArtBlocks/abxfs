@@ -402,9 +402,10 @@ chain-less form or a default chain back. The one exception is the opt-in ENS sho
 domain>/` for `<label>.eth` (`packages/sdk/src/ens.ts`, `hostMode.ens`): its ENS chain is the gateway's configuration
 and its `io.abx.fs` record names the project's chain, so it still costs one ENS read and one project read, never one
 per chain. It is parsed LAST (a project or root label is never a name), puts `ens:<chain>:<name>` AND the record's
-project and org in its one filter call (so org allowlists hold), and only ever answers with a temporary redirect to
-the project's own host (latest version, path and query kept, `s-maxage=30`). Never serve a project on the alias: the
-owner can repoint it, and the next project would inherit the origin's storage. ABX FS writes no ENS records; the
+project and org in the first filter call. It redirects by default (latest version, path and query kept,
+`s-maxage=30`). With `hostMode.ens.serve` it serves through the project read path, including root and served-CID
+checks. Browser state follows the name when repointed, and shared caches must bypass direct ENS responses.
+ABX FS writes no ENS records; the
 owner sets `io.abx.fs` in the ENS app (`abxfs ens show` reads it). Subnames one level deep,
 `<label>.<parent>.<content domain>`, work only under parents the gateway lists (`hostMode.ens.parents`); an unlisted
 or deeper dotted label is a 404 with no read. CCIP-Read stays OFF for every read except a listed parent pinned in

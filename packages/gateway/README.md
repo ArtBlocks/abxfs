@@ -51,12 +51,10 @@ is lowercased before it is parsed: an uppercase spelling is the same project, wi
 The request path is the path **inside** the project. Tags are not addressable by host (a tag may hold
 characters a hostname cannot); use the version it points to.
 
-**ENS short links** (`--ens <network>`, `hostMode.ens` when embedded): `https://<label>.<content domain>/` redirects
+**ENS short links** (`--ens <network>`, `hostMode.ens` when embedded): by default, `https://<label>.<content domain>/` redirects
 (307, path and query kept) to the latest version of the project `<label>.eth` points at with its `io.abx.fs` text
-record (`eip155:<chain>/erc721:<org>/<token id>`), on that project's own host. It never serves the project on the
-alias: the name's owner can repoint it, and the next project would find the last one's storage there. A shared cache
-may hold the redirect 30 seconds, a browser not at all. It is the one host that names no chain: the ENS network is the gateway's, and the record names the
-project's. The label must be a hostname label that ENSIP-15 leaves unchanged (`a-z0-9-`, no hyphen at either end, no
+record (`eip155:<chain>/erc721:<org>/<token id>`), on that project's own host. A shared cache may hold the
+redirect for 30 seconds. The gateway config supplies the ENS network, and the record names the project's chain. The label must be a hostname label that ENSIP-15 leaves unchanged (`a-z0-9-`, no hyphen at either end, no
 `--` as its 3rd and 4th characters), and one shaped like a project or root host is always that host. The record is read
 through the Universal Resolver with CCIP-Read off and remembered for 30 seconds, found or not; a missing or malformed
 record is a 404. The filter is asked with `ens:<chain>:<label>.eth` and the project and org the record points at before
@@ -67,6 +65,11 @@ redirecting, so a name never sends visitors to a project an org or project allow
 A parent whose subnames live on an L2 is read with `--ens-offchain tinyuri=<resolver>@<host>` (`hostMode.ens.offchain`):
 CCIP-Read is followed only for lookups that resolver raises and only over https to that host, redirects refused; a
 failed fetch is an uncached 503. Every other read keeps CCIP-Read off.
+
+To serve directly at the ENS hostname in an embedded gateway, set `hostMode.ens.serve: true`. The project,
+org, resolved root and served CIDs are checked by the same filter as on project hosts. Browsers revalidate
+cached copies, and shared caches bypass these responses so the resolver's 30-second cache controls when a
+repoint takes effect. Browser storage stays on the hostname when its ENS record changes.
 
 You provide wildcard DNS for `*.<content domain>` and a wildcard certificate in front of the gateway (Caddy
 with a DNS challenge, a load balancer, a CDN). Use a domain that holds nothing else, and ideally a separate
@@ -185,7 +188,7 @@ root:0x…64 hex…
 | `project:<chain>:<org>:<id>` | that project's URLs |
 | `org:<chain>:<org>` | every project URL under the org. **Not** its content by raw CID. |
 | `root:<cid>` | that content, whatever points at it |
-| `ens:<chain>:<label>.eth`, `ens:<chain>:<label>.<parent>.eth` | that ENS short link, wherever it points. In an **allow** list it admits only the redirect: the project's own host is filtered without the name, so the project must be allowed too. |
+| `ens:<chain>:<label>.eth`, `ens:<chain>:<label>.<parent>.eth` | that ENS short link, wherever it points. In an **allow** list it admits requests on the name. The project's own host is filtered without the name. |
 
 A request is refused if **any** subject it names is listed. Refusal is **451**, answered before the
 chain is read, so a refused request costs nothing. A malformed line is reported and skipped; if the

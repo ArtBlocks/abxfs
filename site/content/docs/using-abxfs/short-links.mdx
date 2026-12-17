@@ -1,11 +1,11 @@
 ---
 title: ENS short links
-description: "Send visitors from <name>.<content domain> to a project by pointing your .eth name at it."
+description: "Give a project a readable website address by pointing your .eth name at it."
 ---
 
 If you own an ENS name, you can give a project a short link: `abxfs.eth` pointed at a project makes
-`https://abxfs.<content domain>/` redirect to it on every gateway that serves ENS short links (the hosted one, at
-`abxfs.app`, does). The link always goes to the project's **latest** version.
+`https://abxfs.<content domain>/` follow that project's **latest** version. A gateway can serve the project
+at the ENS hostname or redirect to its project address.
 
 ## Setting the record
 
@@ -34,12 +34,15 @@ abxfs ens show my-project.tinyuri.eth --ens-chain ethereum
 
 ## How it works
 
-When a request arrives for `abxfs.<content domain>`, the gateway reads `abxfs.eth`'s `io.abx.fs` record on
-Ethereum and answers with a temporary redirect to the project's own address,
-`https://<chain>-<org>-<id>.<content domain>/`, keeping the path and query. The project runs there, whichever link a
-visitor used. Nothing on the ABX FS side records, approves or indexes the link: whoever can set the name's records
-decides where it points, and can change or clear it at any time. A changed record shows up within about a minute
-(gateways remember a record for 30 seconds, and caches may hold the redirect as long).
+When a request arrives for `abxfs.<content domain>`, the gateway reads `abxfs.eth`'s `io.abx.fs` record.
+With direct hosting enabled, the address stays the same as new versions publish or the record changes.
+The gateway remembers the record for up to 30 seconds. A cleared record returns `404` after that cache expires.
+Gateways in redirect mode return a temporary redirect to `https://<chain>-<org>-<id>.<content domain>/`
+with the path and query intact.
+
+Direct hosting works like a regular domain. Browser storage belongs to the hostname and stays there when
+someone repoints the ENS record or takes control of the name. If visitors previously used the project address,
+their existing browser storage stays at that address.
 
 ## Which names have a short link
 
@@ -50,7 +53,7 @@ registration expires stops resolving, and its short link answers `404`.
 
 ## Subnames
 
-A gateway can also answer one level of subnames under parents it lists: a gateway that lists `tinyuri` redirects
+A gateway can also answer one level of subnames under parents it lists: a gateway that lists `tinyuri` resolves
 `https://my-project.tinyuri.<content domain>/` through `my-project.tinyuri.eth`'s `io.abx.fs` record, set as above.
 Both labels follow the rules above, and deeper names (`a.b.tinyuri.eth`) have no short link. A gateway lists only
 parents whose owner it trusts to name projects, since whoever controls the parent's records controls every subname's.
@@ -62,7 +65,6 @@ as `--offchain <resolver>@<host>`.
 ## What to know before you link
 
 - **Anyone can point a name at any project.** A short link says what the name's owner chose, not that the project's
-  owner agreed. The project's own host is still its canonical address, and the one visitors end up on.
-- **Gateways moderate as usual.** A gateway that refuses a project does not redirect any name to it, and can refuse a
-  name itself (`ens:1:abxfs.eth`; see [running a gateway](/docs/using-abxfs/run-a-gateway)).
-- **Reads come from chain only.** Records behind an offchain (CCIP-Read) resolver are not followed.
+  owner agreed. The project's own host is its canonical address.
+- **Gateways moderate as usual.** A gateway can refuse an ENS name, its target project and org, or the content
+  it serves (`ens:1:abxfs.eth`; see [running a gateway](/docs/using-abxfs/run-a-gateway)).
