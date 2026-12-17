@@ -54,6 +54,7 @@ beforeEach(() => {
   state.options = [];
   process.env["ABXFS_CONFIG"] = "/nonexistent.json";
   vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -67,6 +68,7 @@ describe("abxfs ens show", () => {
     await show("HeyLinds.eth");
     expect(logged()).toMatch(new RegExp(`#0 in org ${ORG}`));
     expect(logged()).toContain("https://heylinds.<content domain>/");
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("Require fresh wallet confirmation"));
   });
 
   it("says when the record is not a project, and when there is none (and how to set one)", async () => {
@@ -74,10 +76,12 @@ describe("abxfs ens show", () => {
     await show("heylinds.eth");
     expect(logged()).toMatch(/not a project/);
     expect(logged()).not.toContain("\u001b[31m");
+    expect(console.warn).not.toHaveBeenCalled();
     state.record = null;
     await show("heylinds.eth");
     expect(logged()).toMatch(/links to nothing/);
     expect(logged()).toMatch(/ENS app/);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("Require fresh wallet confirmation"));
   });
 
   it("shows a subname's record and its short link under the parent", async () => {

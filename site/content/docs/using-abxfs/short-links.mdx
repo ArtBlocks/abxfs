@@ -7,6 +7,15 @@ If you own an ENS name, you can give a project a short link: `abxfs.eth` pointed
 `https://abxfs.<content domain>/` follow that project's **latest** version. A gateway can serve the project
 at the ENS hostname or redirect to its project address.
 
+## Before linking a wallet app
+
+With direct ENS hosting, a repointed name can run a different project at the same browser origin.
+The live project hostname is mutable too. Whoever controls the project token can publish new code there.
+
+For actions that can move assets, require fresh confirmation enforced by the wallet. Keep signing keys out of
+page storage and avoid wallet sessions that can sign or spend without fresh confirmation. Treat control of the ENS record and
+the project token like control of your site's DNS.
+
 ## Setting the record
 
 The link is one text record on your name, the place ENS keeps profile fields such as `url` and `com.twitter`:

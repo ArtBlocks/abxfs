@@ -2,7 +2,7 @@
  * `abxfs ens show` — ENS short links.
  *
  * A `.eth` name links to a project with one text record, `io.abx.fs` = `eip155:<chain>/erc721:<org>/<id>`, and a
- * gateway that serves ENS short links redirects `https://<name>.<content domain>/` to that project's latest version.
+ * gateway can serve that project's latest version at `https://<name>.<content domain>/` or redirect to its project host.
  * The record lives on the name's own resolver on the ENS chain (Ethereum, or Sepolia for testing). The name's owner
  * sets it in the ENS app or any tool that writes ENS records; the CLI only reads it. A subname such as
  * `my-project.tinyuri.eth` links the same way, served at `https://my-project.tinyuri.<content domain>/` by a gateway that
@@ -28,6 +28,11 @@ import { CliRefusal } from "../redact.js";
 import { safe } from "../text.js";
 
 const ENS_CHAIN_HELP = "the network the name is registered on: ethereum, or sepolia for a testnet name";
+const ENS_WALLET_WARNING =
+  "Direct ENS hosting keeps browser state when the name is repointed. " +
+  "Require fresh wallet confirmation for actions that can move assets. " +
+  "Keep signing keys out of page storage and avoid sessions that can sign or spend unattended. " +
+  "See https://docs.fs.abx.io/docs/using-abxfs/short-links";
 
 /** The name as ENS stores it, or a refusal: one with no short link (a deeper subname, another TLD, a non-ASCII label). */
 function shortLinkName(raw: string): { name: string; label: string } {
@@ -58,7 +63,9 @@ function offchainPin(raw: string): EnsOffchainPin {
 }
 
 export function ensCommand(): Command {
-  const cmd = new Command("ens").description("ENS short links: <name>.<content domain> for a .eth name that links to a project");
+  const cmd = new Command("ens")
+    .description("ENS short links: <name>.<content domain> for a .eth name that links to a project")
+    .addHelpText("afterAll", `\n${ENS_WALLET_WARNING}`);
 
   cmd
     .command("show")
@@ -78,6 +85,7 @@ export function ensCommand(): Command {
       if (record === null) {
         console.log(kleur.cyan(name), kleur.gray(`(no ${ENS_PROJECT_RECORD_KEY} record: it links to nothing)`));
         console.log(kleur.gray(`  set the ${ENS_PROJECT_RECORD_KEY} text record in the ENS app to eip155:<chain id>/erc721:<org>/<token id>`));
+        console.warn(kleur.yellow(ENS_WALLET_WARNING));
         return;
       }
       const target = parseEnsProjectRecord(record);
@@ -92,6 +100,7 @@ export function ensCommand(): Command {
         `  short link: https://${label}.<content domain>/`,
         kleur.gray(parent ? `(on a gateway that serves ENS short links and lists ${parent} as a parent)` : "(on a gateway that serves ENS short links)"),
       );
+      console.warn(kleur.yellow(ENS_WALLET_WARNING));
     });
 
   return cmd;
