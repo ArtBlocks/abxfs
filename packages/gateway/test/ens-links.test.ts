@@ -1,5 +1,5 @@
 /**
- * ENS short links: `<label>.<content domain>` redirects to the project `<label>.eth`'s `io.abx.fs` record points at.
+ * ENS short links resolve a project's latest version for direct serving or a redirect.
  *
  * The chain is faked at the SDK boundary (as in `host-mode.test.ts`): the record read is a function of the name, so
  * these are about what the handler does with a record, the filter and the request, not about ENS itself.
@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   recordError: null as Error | null,
   projectReads: [] as string[],
   readOptions: [] as unknown[],
+  directory: false,
 }));
 
 vi.mock("@artblocks/abxfs-sdk", async (orig) => {
@@ -27,8 +28,11 @@ vi.mock("@artblocks/abxfs-sdk", async (orig) => {
     isOrg: async () => true,
     readProject: async (_c: unknown, _a: unknown, tokenId: bigint) => {
       state.projectReads.push(String(tokenId));
-      return { cid: `0x${"11".repeat(32)}`, kind: real.ProjectKind.File, versionCount: 1, preferredGateway: null, owner: "0x0000000000000000000000000000000000000001" };
+      const cid = `0x${(tokenId === 8n ? "22" : "11").repeat(32)}`;
+      return { cid, kind: state.directory ? real.ProjectKind.Directory : real.ProjectKind.File, versionCount: 1, preferredGateway: null, owner: "0x0000000000000000000000000000000000000001" };
     },
+    resolvePath: async (_client: unknown, _addresses: unknown, _root: unknown, path: string) =>
+      path === "docs" ? { cid: `0x${"33".repeat(32)}`, isDirectory: true } : { cid: `0x${"44".repeat(32)}`, isDirectory: false },
     getFileInfo: async () => ({
       root: `0x${"55".repeat(32)}`,
       rootLevel: 0,
@@ -38,7 +42,10 @@ vi.mock("@artblocks/abxfs-sdk", async (orig) => {
       codec: `0x${"00".repeat(32)}`,
       outputHash: `0x${"00".repeat(32)}`,
     }),
-    readFile: async () => ({ bytes: new TextEncoder().encode("from-chain"), mimeType: "text/html" }),
+    readFile: async (_client: unknown, _addresses: unknown, cid: string) => ({
+      bytes: new TextEncoder().encode(cid === `0x${"22".repeat(32)}` ? "new-target" : "from-chain"),
+      mimeType: "text/html",
+    }),
   };
 });
 
@@ -81,6 +88,7 @@ beforeEach(() => {
   state.records.clear();
   state.recordReads = 0;
   state.recordError = null;
+  state.directory = false;
   state.projectReads.length = 0;
   state.readOptions.length = 0;
   __resetResolveCaches();
@@ -88,6 +96,73 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("direct ENS hosting", () => {
+  const host = `heylinds.${BASE}`;
+  const hostMode = { baseHost: BASE, ens: { chainId: 1, serve: true, parents: ["tinyuri"] } };
+
+  it("revalidates the same URL, follows a changed record, and stops serving a cleared record", async () => {
+    vi.useFakeTimers();
+    state.records.set("heylinds.eth", record(7));
+    const { get } = gateway({ hostMode });
+
+    const first = await get(host);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("location")).toBeNull();
+    expect(first.headers.get("cache-control")).toBe("private, no-cache");
+    expect(first.headers.get("x-abxfs-root")).toBe(`0x${"11".repeat(32)}`);
+    expect(await first.text()).toBe("from-chain");
+    const conditional = { "if-none-match": first.headers.get("etag")! };
+
+    state.records.set("heylinds.eth", record(8));
+    const unchanged = await get(host, "/", conditional);
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.headers.get("cache-control")).toBe("private, no-cache");
+    expect(state.recordReads).toBe(1);
+
+    vi.advanceTimersByTime(30_001);
+    const moved = await get(host, "/", conditional);
+    expect(moved.status).toBe(200);
+    expect(moved.headers.get("x-abxfs-root")).toBe(`0x${"22".repeat(32)}`);
+    expect(await moved.text()).toBe("new-target");
+    expect(state.projectReads.at(-1)).toBe("8");
+
+    state.records.delete("heylinds.eth");
+    vi.advanceTimersByTime(30_001);
+    const cleared = await get(host);
+    expect(cleared.status).toBe(404);
+    expect(cleared.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("serves paths at a configured ENS subname and keeps directory redirects on that host", async () => {
+    state.directory = true;
+    state.records.set("project.tinyuri.eth", record(7));
+    const { get } = gateway({ hostMode });
+    const subname = `project.tinyuri.${BASE}`;
+    const redirect = await get(subname, "/docs?x=1");
+    expect(redirect.status).toBe(307);
+    expect(redirect.headers.get("location")).toBe("/docs/?x=1");
+    const file = await get(subname, "/docs/?x=1");
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe("from-chain");
+  });
+
+  it.each([
+    "ens:1:heylinds.eth",
+    `project:84532:${ORG}:7`,
+    `org:84532:${ORG}`,
+    `root:0x${"11".repeat(32)}`,
+    `root:0x${"33".repeat(32)}`,
+    `root:0x${"44".repeat(32)}`,
+  ])("refuses a blocked subject %s, including a directory and its index file", async (subject) => {
+    state.directory = true;
+    state.records.set("heylinds.eth", record(7));
+    const { get } = gateway({ hostMode, filter: denylistFilter([subject]) });
+    const res = await get(host, "/docs/");
+    expect(res.status).toBe(451);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
 });
 
 describe("ENS short links", () => {

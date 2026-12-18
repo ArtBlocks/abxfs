@@ -49,9 +49,15 @@ interface Target {
   pathname: string;
 }
 
-/** An ENS short link: where it redirects is only known once the name's record is read. */
+/** An ENS short link: its project is only known once the name's record is read. */
 interface EnsTarget {
   ens: string;
+  segments: string[];
+}
+
+interface EnsProject {
+  chainId: number;
+  addressing: Extract<Addressing, { kind: "latest" }>;
 }
 
 /**
@@ -75,6 +81,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
 
   const baseHost = options.hostMode ? normalizeBaseHost(options.hostMode.baseHost) : null;
   const ensChainId = options.hostMode?.ens?.chainId;
+  const serveEns = options.hostMode?.ens?.serve === true;
   const ensParents = [...(options.hostMode?.ens?.parents ?? [])];
   for (const parent of ensParents) {
     if (typeof parent !== "string" || !isEnsHostLabel(parent)) {
@@ -121,7 +128,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
     if (baseHost) {
       const parsed = parseContentHost(requestHost(request, url), baseHost, { ens: ensChainId !== undefined, ensParents });
       if (!parsed) throw new GatewayError("not found", 404);
-      if (parsed.kind === "ens") return { ens: parsed.name };
+      if (parsed.kind === "ens") return { ens: parsed.name, segments };
       const subpath = parseSubpath(segments);
       if (parsed.kind === "root") {
         return { chainId: parsed.chainId, addressing: { kind: "cid", rootCid: parsed.rootCid }, subpath, pathname: url.pathname };
@@ -154,29 +161,19 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
     return refusal(options.refusalMessage ?? DEFAULT_REFUSAL, options.refusalHeaders);
   }
 
-  /**
-   * An ENS short link answers with a temporary redirect to the project's own host, never with the project: the
-   * name's owner can repoint it, and a project served on the alias would leave its storage there for the next one.
-   * The path and query carry over. The scheme is left to the browser (`//host/…`), so it stays what it arrived on.
-   */
-  async function ensRedirect(name: string, url: URL, request: Request): Promise<Response> {
+  async function ensProject(name: string): Promise<EnsProject> {
     const ensChain = lookup(ensChainId!);
     if (!ensChain) throw new GatewayError(`ENS chain ${ensChainId} is not served by this gateway`, 500);
     const labels = name.split(".");
     const linked = await resolveEnsLink(ensChain, name, labels.length === 3 ? ensOffchain.get(labels[1]!) : undefined);
-    const addressing: Addressing = { kind: "latest", org: linked.org, tokenId: linked.tokenId };
-    // The name and where it points, together: an allowlist of orgs or projects judges the project, and a blocked
-    // project is not advertised through any name that points at it. Its own host asks again.
-    const refused = await applyFilter(
-      options.filter,
-      [ensSubject(ensChainId!, name), ...subjectsForAddressing(linked.chainId, addressing)],
-      request,
-    );
-    if (refused) return refused;
-    if (!lookup(linked.chainId)) throw new GatewayError(`chain ${linked.chainId} is not served by this gateway`, 404);
+    return { chainId: linked.chainId, addressing: { kind: "latest", org: linked.org, tokenId: linked.tokenId } };
+  }
+
+  /** Keep the path and query. A scheme-relative URL preserves the scheme the request arrived on. */
+  function ensRedirect({ chainId, addressing }: EnsProject, url: URL): Response {
     let label: string;
     try {
-      label = contentLabel({ chainId: linked.chainId, org: linked.org, tokenId: linked.tokenId });
+      label = contentLabel({ chainId, org: addressing.org, tokenId: addressing.tokenId });
     } catch {
       // A token id past what a project host can spell: no host to send the visitor to.
       throw new GatewayError("not found", 404);
@@ -198,21 +195,33 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
       return text("method not allowed", 405, { allow: "GET, HEAD" });
     }
 
+    let directEns = false;
     try {
       const url = new URL(request.url);
       const parsed = target(request, url);
-      if ("ens" in parsed) return await ensRedirect(parsed.ens, url, request);
-      const t = parsed;
+      let t: Target;
+      let nameSubject: string | undefined;
+      let redirectProject: EnsProject | undefined;
+      if ("ens" in parsed) {
+        directEns = serveEns;
+        const project = await ensProject(parsed.ens);
+        nameSubject = ensSubject(ensChainId!, parsed.ens);
+        if (!directEns) redirectProject = project;
+        t = { ...project, subpath: directEns ? parseSubpath(parsed.segments) : "", pathname: url.pathname };
+      } else {
+        t = parsed;
+      }
       const subjects = subjectsForAddressing(t.chainId, t.addressing);
+      if (nameSubject) subjects.unshift(nameSubject);
 
-      // Refuse before reading anything. The subjects come from the parse alone, so this costs no content read and a
-      // refused request never touches the project.
+      // Refuse before reading project content. For ENS, the record supplies the project and org subjects.
       const refused = await applyFilter(options.filter, subjects, request);
       if (refused) return refused;
 
-      // Every URL names its chain, a raw root's too, so this is the one chain read.
+      // The resolved target identifies the one chain to read for project content.
       const chain = lookup(t.chainId);
       if (!chain) throw new GatewayError(`chain ${t.chainId} is not served by this gateway`, 404);
+      if (redirectProject) return ensRedirect(redirectProject, url);
       const resolved = await resolveRoot(chain, t.addressing, t.subpath);
 
       // The root a PROJECT resolved to is only knowable now. Ask again with it added, so a root that
@@ -261,7 +270,11 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
       // already holds this representation is answered before a single byte of content is read.
       const listingStart = located.type === "listing" ? parseListingStart(url) : 0;
       const etag = `"${resolved.rootCid}:${encodeURIComponent(resolved.subpath)}${listingStart > 0 ? `:s${listingStart}` : ""}"`;
-      const cacheControl = cacheControlFor(t.addressing, { servesRoot, ...(options.rootMaxAge !== undefined ? { rootMaxAge: options.rootMaxAge } : {}) });
+      // The hostname can change projects. Shared caches must go through the current mapping and all policy checks.
+      // Browsers may keep a copy for ETag revalidation.
+      const cacheControl = directEns
+        ? "private, no-cache"
+        : cacheControlFor(t.addressing, { servesRoot, ...(options.rootMaxAge !== undefined ? { rootMaxAge: options.rootMaxAge } : {}) });
       if (etagMatches(request.headers.get("if-none-match"), etag)) {
         return new Response(null, {
           status: 304,
@@ -363,7 +376,7 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
         // Bots that walk nonexistent hosts are absorbed by the edge for a few seconds. Only the 404s that
         // mean "nothing lives at this address", and never `stale-while-revalidate`: after the TTL the next
         // request is a real answer, not a stale one.
-        if (err.status === 404 && err.negativeCacheable && notFoundTtl > 0) {
+        if (!directEns && err.status === 404 && err.negativeCacheable && notFoundTtl > 0) {
           const ttl = Math.min(notFoundTtl, err.negativeTtl ?? notFoundTtl);
           return text(err.message, 404, { "cache-control": `public, max-age=0, s-maxage=${ttl}, stale-while-revalidate=0` });
         }
@@ -373,7 +386,8 @@ export function createGateway(options: GatewayOptions): GatewayHandler {
         // hash: each is a fact about immutable bytes, so it is cached rather than recomputed (and the chunks re-read)
         // on every hit, and the visitor is told which one it is.
         if (err.edgeTtl) {
-          return text(err.message, err.status, { "cache-control": `public, max-age=0, s-maxage=${err.edgeTtl}, stale-while-revalidate=0`, vary: "Range" });
+          const cacheControl = directEns ? "no-store" : `public, max-age=0, s-maxage=${err.edgeTtl}, stale-while-revalidate=0`;
+          return text(err.message, err.status, { "cache-control": cacheControl, vary: "Range" });
         }
         // A server-side configuration fault (a chain with no RPC, a missing default) is the OPERATOR's to read,
         // in the log. The visitor gets a generic body: never an environment variable's name.

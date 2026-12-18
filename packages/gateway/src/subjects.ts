@@ -12,10 +12,9 @@
  *   ens:<chainId>:<label>.eth            an ENS short link (`<label>.<content domain>`), wherever it points
  *   ens:<chainId>:<label>.<parent>.eth   one under a listed parent (`<label>.<parent>.<content domain>`)
  *
- * An ENS short link only redirects, and implicates its `ens:` subject AND the project its record points at (with
- * that project's org): the handler reads the record before the filter call, so a name is not redirected to a project
- * an allowlist leaves out or a denylist blocks. The project's own host is filtered as always. A filter running ahead
- * of the gateway (in middleware) sees only the `ens:` subject for such a host; the handler sees all three.
+ * An ENS short link names its ENS subject, and the handler reads its record to find the project and org.
+ * Middleware sees the ENS subject from the hostname. The handler checks all three together before redirecting
+ * or serving the project.
  *
  * Token ids repeat across orgs, so a project is only named by all three of chain, org and id.
  * Addresses are lowercased wherever a subject is built, because an uppercase or checksummed address
