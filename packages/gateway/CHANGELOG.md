@@ -1,5 +1,11 @@
 # @artblocks/abxfs-gateway
 
+## 0.4.0
+
+### Minor Changes
+
+- 18cf076: Set `hostMode.ens.serve: true` to serve a project directly at its ENS hostname and follow changes to the name’s project record.
+
 ## 0.3.2
 
 ### Patch Changes

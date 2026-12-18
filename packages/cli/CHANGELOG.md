@@ -1,5 +1,11 @@
 # @artblocks/abxfs-cli
 
+## 0.10.2
+
+### Patch Changes
+
+- 18cf076: Show wallet signing guidance in ENS help and when checking or setting up an ENS short link.
+
 ## 0.10.1
 
 ### Patch Changes
